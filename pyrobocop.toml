@@ -1,0 +1,9 @@
+[thresholds]
+max_function_lines = 20
+max_class_methods = 7
+max_cyclomatic = 10
+max_cognitive = 15
+min_maintainability = 20
+max_none_count = 0
+max_annotation_depth = 2
+max_dead_code = 0
