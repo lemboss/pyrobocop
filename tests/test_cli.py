@@ -1,6 +1,8 @@
 """Проверки текстового интерфейса командной строки."""
 
 import io
+import json
+import os
 import tempfile
 import unittest
 from contextlib import redirect_stdout
@@ -16,6 +18,250 @@ except ImportError:
 
 class TestCli(unittest.TestCase):
     """Проверяет выбор метрик и результат запуска."""
+
+    def test_coverage_reads_existing_report(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "sample.py"
+            path.write_text("value = 7\n", encoding="utf-8")
+            report = Path(folder) / "coverage.json"
+            report.write_text(
+                json.dumps(
+                    {
+                        "files": {
+                            "sample.py": {
+                                "summary": {
+                                    "covered_lines": 3,
+                                    "num_statements": 4,
+                                    "covered_branches": 1,
+                                    "num_branches": 2,
+                                }
+                            }
+                        }
+                    }
+                ),
+                encoding="utf-8",
+            )
+            output = io.StringIO()
+            with redirect_stdout(output):
+                main(
+                    [str(path), "--coverage", "--coverage-report", str(report)]
+                )
+            assert_that(
+                "coverage: lines=75.00% branches=50.00%" in output.getvalue(),
+                equal_to(True),
+            )
+
+    def test_missing_coverage_report_has_no_data(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "sample.py"
+            path.write_text("value = 7\n", encoding="utf-8")
+            output = io.StringIO()
+            with redirect_stdout(output):
+                main([str(path), "--coverage"])
+            assert_that(
+                "coverage = нет данных" in output.getvalue(), equal_to(True)
+            )
+
+    def test_invalid_coverage_report_returns_error_code(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "sample.py"
+            path.write_text("value = 7\n", encoding="utf-8")
+            report = Path(folder) / "coverage.json"
+            report.write_text("{broken", encoding="utf-8")
+            with redirect_stdout(io.StringIO()):
+                result = main(
+                    [str(path), "--coverage", "--coverage-report", str(report)]
+                )
+            assert_that(result, equal_to(2))
+
+    def test_type_errors_read_mypy_json_lines(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "sample.py"
+            path.write_text("value = 7\n", encoding="utf-8")
+            report = Path(folder) / "mypy.jsonl"
+            report.write_text(
+                json.dumps(
+                    {
+                        "file": "sample.py",
+                        "severity": "error",
+                    }
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            output = io.StringIO()
+            with redirect_stdout(output):
+                main(
+                    [str(path), "--type-errors", "--mypy-report", str(report)]
+                )
+            assert_that("type_errors = 1" in output.getvalue(), equal_to(True))
+
+    def test_selected_class_design_metric_is_reported(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "sample.py"
+            path.write_text(
+                "class Parcel:\n"
+                " def read(self): return self.size\n"
+                " def send(self): return self.route\n",
+                encoding="utf-8",
+            )
+            output = io.StringIO()
+            with redirect_stdout(output):
+                main([str(path), "--lcom4"])
+            assert_that(
+                "lcom4 Parcel:1 = 2" in output.getvalue(), equal_to(True)
+            )
+
+    def test_implicit_any_is_reported(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "sample.py"
+            path.write_text(
+                "def visible(value): return value\n", encoding="utf-8"
+            )
+            output = io.StringIO()
+            with redirect_stdout(output):
+                main([str(path), "--any-count"])
+            assert_that(
+                "any_count = 2 (неявных 2)" in output.getvalue(),
+                equal_to(True),
+            )
+
+    def test_mutation_coverage_uses_ready_report(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "sample.py"
+            path.write_text("value = 7\n", encoding="utf-8")
+            report = Path(folder) / "mutmut.json"
+            report.write_text(
+                json.dumps(
+                    {
+                        "killed": 17,
+                        "survived": 3,
+                        "no_tests": 2,
+                        "total": 22,
+                    }
+                ),
+                encoding="utf-8",
+            )
+            output = io.StringIO()
+            with redirect_stdout(output):
+                main(
+                    [
+                        str(path),
+                        "--mutation-coverage",
+                        "--mutation-report",
+                        str(report),
+                    ]
+                )
+            assert_that(
+                "mutation_coverage = 77.27%" in output.getvalue(),
+                equal_to(True),
+            )
+
+    def test_empty_mutation_report_has_no_data(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "sample.py"
+            path.write_text("value = 7\n", encoding="utf-8")
+            report = Path(folder) / "mutmut.json"
+            report.write_text(
+                json.dumps(
+                    {
+                        "killed": 0,
+                        "survived": 0,
+                        "no_tests": 0,
+                        "total": 0,
+                    }
+                ),
+                encoding="utf-8",
+            )
+            output = io.StringIO()
+            with redirect_stdout(output):
+                main(
+                    [
+                        str(path),
+                        "--mutation-coverage",
+                        "--mutation-report",
+                        str(report),
+                    ]
+                )
+            assert_that(
+                "mutation_coverage = нет данных "
+                "(убито 0, выжило 0, без тестов 0)"
+                in output.getvalue(),
+                equal_to(True),
+            )
+
+    def test_dead_comments_uses_ruff(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "sample.py"
+            path.write_text("# value = 7\n", encoding="utf-8")
+            output = io.StringIO()
+            with redirect_stdout(output):
+                main([str(path), "--dead-comments"])
+            assert_that(
+                "dead_comments = 1" in output.getvalue(), equal_to(True)
+            )
+
+    def test_exact_clones_cover_each_copy(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            source = (
+                "def task(value):\n"
+                "    result = value + 1\n"
+                "    if result > 2:\n"
+                "        result += 3\n"
+                "    return result\n"
+            )
+            (root / "one.py").write_text(source, encoding="utf-8")
+            (root / "two.py").write_text(source, encoding="utf-8")
+            output = io.StringIO()
+            with redirect_stdout(output):
+                main([str(root), "--exact-clones"])
+            assert_that(
+                output.getvalue().count("exact_clones = 100.00%"), equal_to(2)
+            )
+
+    def test_exact_clones_accept_relative_project_path(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            source = (
+                "def task(value):\n"
+                "    result = value + 1\n"
+                "    if result > 2:\n"
+                "        result += 3\n"
+                "    return result\n"
+            )
+            (root / "one.py").write_text(source, encoding="utf-8")
+            (root / "two.py").write_text(source, encoding="utf-8")
+            output = io.StringIO()
+            with redirect_stdout(output):
+                main([os.path.relpath(root), "--exact-clones"])
+            assert_that(
+                output.getvalue().count("exact_clones = 100.00%"), equal_to(2)
+            )
+
+    def test_exact_clones_ignore_comments(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            first = (
+                "def task(value):\n"
+                "    # first note\n"
+                "    result = value + 1\n"
+                "    if result > 2:\n"
+                "        result += 3\n"
+                "    return result\n"
+            )
+            (root / "one.py").write_text(first, encoding="utf-8")
+            (root / "two.py").write_text(
+                first.replace("first note", "second note"),
+                encoding="utf-8",
+            )
+            output = io.StringIO()
+            with redirect_stdout(output):
+                main([str(root), "--exact-clones"])
+            assert_that(
+                "exact_clones = 100.00%" in output.getvalue(),
+                equal_to(True),
+            )
 
     def test_warning_does_not_fail_run(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -55,7 +301,9 @@ class TestCli(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "sample.py"
             path.write_text("value = None\n", encoding="utf-8")
-            (Path(folder) / "pyrobocop.toml").write_text("[thresholds]\nmax_none_count = 1\n", encoding="utf-8")
+            (Path(folder) / "pyrobocop.toml").write_text(
+                "[thresholds]\nmax_none_count = 1\n", encoding="utf-8"
+            )
             output = io.StringIO()
             with redirect_stdout(output):
                 main([str(path), "--none-count"])
@@ -65,7 +313,9 @@ class TestCli(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "sample.py"
             path.write_text("value = None\n", encoding="utf-8")
-            (Path(folder) / "pyrobocop.toml").write_text("[thresholds]\nmax_none_count = 1\n", encoding="utf-8")
+            (Path(folder) / "pyrobocop.toml").write_text(
+                "[thresholds]\nmax_none_count = 1\n", encoding="utf-8"
+            )
             output = io.StringIO()
             with redirect_stdout(output):
                 main([str(path), "--none-count", "--max-none-count", "0"])
@@ -75,7 +325,9 @@ class TestCli(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "sample.py"
             path.write_text("value = 1\n", encoding="utf-8")
-            (Path(folder) / "pyrobocop.toml").write_text("[thresholds]\nmax_typo = 1\n", encoding="utf-8")
+            (Path(folder) / "pyrobocop.toml").write_text(
+                "[thresholds]\nmax_typo = 1\n", encoding="utf-8"
+            )
             with redirect_stdout(io.StringIO()):
                 result = main([str(path), "--none-count"])
             assert_that(result, equal_to(2))
@@ -84,7 +336,9 @@ class TestCli(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "sample.py"
             path.write_text("value = 1\n", encoding="utf-8")
-            (Path(folder) / "pyrobocop.toml").write_text("[thresholds]\nmax_none_count = -1\n", encoding="utf-8")
+            (Path(folder) / "pyrobocop.toml").write_text(
+                "[thresholds]\nmax_none_count = -1\n", encoding="utf-8"
+            )
             with redirect_stdout(io.StringIO()):
                 result = main([str(path), "--none-count"])
             assert_that(result, equal_to(2))
@@ -98,6 +352,27 @@ class TestCli(unittest.TestCase):
                 main([str(path)])
             assert_that("dead_code = 1" in output.getvalue(), equal_to(True))
 
+    def test_default_report_runs_new_checks_without_external_reports(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "sample.py"
+            path.write_text("# value = 7\n", encoding="utf-8")
+            output = io.StringIO()
+            with redirect_stdout(output):
+                main([str(path)])
+            assert_that(
+                all(
+                    item in output.getvalue()
+                    for item in (
+                        "coverage = нет данных",
+                        "type_errors = нет данных",
+                        "exact_clones = 0.00%",
+                        "dead_comments = 1",
+                        "mutation_coverage = нет данных",
+                    )
+                ),
+                equal_to(True),
+            )
+
     def test_none_report_points_to_source(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "sample.py"
@@ -105,12 +380,20 @@ class TestCli(unittest.TestCase):
             output = io.StringIO()
             with redirect_stdout(output):
                 main([str(path), "--none-count"])
-            assert_that("sample.py:1:" in output.getvalue() and "->" in output.getvalue(), equal_to(True))
+            assert_that(
+                "sample.py:1:" in output.getvalue()
+                and "->" in output.getvalue(),
+                equal_to(True),
+            )
 
     def test_dead_code_uses_references_from_other_files(self):
         with tempfile.TemporaryDirectory() as folder:
-            (Path(folder) / "source.py").write_text("def shared():\n    return 17\n", encoding="utf-8")
-            (Path(folder) / "usage.py").write_text("from source import shared\nshared()\n", encoding="utf-8")
+            (Path(folder) / "source.py").write_text(
+                "def shared():\n    return 17\n", encoding="utf-8"
+            )
+            (Path(folder) / "usage.py").write_text(
+                "from source import shared\nshared()\n", encoding="utf-8"
+            )
             output = io.StringIO()
             with redirect_stdout(output):
                 main([folder, "--dead-code"])
@@ -129,19 +412,28 @@ class TestCli(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "sample.py"
             path.write_text("value = 1\n", encoding="utf-8")
-            (Path(folder) / "pyrobocop.toml").write_text("[thresholds\n", encoding="utf-8")
+            (Path(folder) / "pyrobocop.toml").write_text(
+                "[thresholds\n", encoding="utf-8"
+            )
             with redirect_stdout(io.StringIO()):
                 result = main([str(path), "--none-count"])
             assert_that(result, equal_to(2))
 
     def test_valid_file_is_reported_after_syntax_error(self):
         with tempfile.TemporaryDirectory() as folder:
-            (Path(folder) / "broken.py").write_text("def broken(:\n", encoding="utf-8")
-            (Path(folder) / "valid.py").write_text("def unused():\n    pass\n", encoding="utf-8")
+            (Path(folder) / "broken.py").write_text(
+                "def broken(:\n", encoding="utf-8"
+            )
+            (Path(folder) / "valid.py").write_text(
+                "def unused():\n    pass\n", encoding="utf-8"
+            )
             output = io.StringIO()
             with redirect_stdout(output):
                 main([folder, "--dead-code"])
-            assert_that("valid.py\n  dead_code = 1" in output.getvalue(), equal_to(True))
+            assert_that(
+                "valid.py\n  dead_code = 1" in output.getvalue(),
+                equal_to(True),
+            )
 
 
 if __name__ == "__main__":

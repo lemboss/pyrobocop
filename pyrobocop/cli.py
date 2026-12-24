@@ -7,64 +7,211 @@ from pathlib import Path
 
 import vulture
 
-from pyrobocop import analysis, config, metrics, none_analysis
+from pyrobocop import (
+    analysis,
+    class_design,
+    config,
+    external_tools,
+    history,
+    metrics,
+    none_analysis,
+    reports,
+    type_metrics,
+)
 
 
 METRICS = {
     "function_lines": (
-        "Строки функции", "NLOC функции по Lizard или SLOC по Radon при пропуске",
-        "https://github.com/terryyin/lizard https://radon.readthedocs.io/en/master/api.html",
+        "Строки функции",
+        "NLOC функции по Lizard или SLOC по Radon при пропуске",
+        "https://github.com/terryyin/lizard "
+        "https://radon.readthedocs.io/en/master/api.html",
     ),
     "class_methods": (
-        "Методы класса", "Число методов класса по Radon",
+        "Методы класса",
+        "Число методов класса по Radon",
         "https://radon.readthedocs.io/en/master/api.html",
     ),
     "cyclomatic": (
-        "Цикломатическая сложность", "Сложность функции по Radon",
+        "Цикломатическая сложность",
+        "Сложность функции по Radon",
         "https://radon.readthedocs.io/en/master/api.html",
     ),
     "cognitive": (
-        "Когнитивная сложность", "Оценка по complexipy или cognitive-complexity при повторном пропуске",
-        "https://complexipy.com/api-reference/ https://github.com/Melevir/cognitive_complexity",
+        "Когнитивная сложность",
+        "Оценка по complexipy или cognitive-complexity при повторном пропуске",
+        "https://complexipy.com/api-reference/ "
+        "https://github.com/Melevir/cognitive_complexity",
     ),
     "halstead": (
-        "Объём Холстеда", "Операторы, операнды и объём по Radon",
+        "Объём Холстеда",
+        "Операторы, операнды и объём по Radon",
         "https://radon.readthedocs.io/en/master/api.html",
     ),
     "maintainability": (
-        "Индекс сопровождаемости", "Индекс по Radon с учётом многострочных строк",
+        "Индекс сопровождаемости",
+        "Индекс по Radon с учётом многострочных строк",
         "https://radon.readthedocs.io/en/master/api.html",
     ),
     "none_count": (
-        "Источники None", "Явные и возможные места появления None в исходном коде",
+        "Источники None",
+        "Явные и возможные места появления None в исходном коде",
         "https://docs.python.org/3/library/ast.html",
     ),
     "annotation_depth": (
-        "Глубина аннотаций", "Максимальная вложенность по правилу TAE002",
+        "Глубина аннотаций",
+        "Максимальная вложенность по правилу TAE002",
         "https://pypi.org/project/flake8-annotations-complexity/",
     ),
     "dead_code": (
-        "Неиспользуемый код", "Кандидаты на неиспользуемый или недостижимый код по Vulture",
+        "Неиспользуемый код",
+        "Кандидаты на неиспользуемый или недостижимый код по Vulture",
         "https://github.com/jendrikseipp/vulture",
     ),
+    "coverage": (
+        "Покрытие",
+        "Доли покрытых строк и ветвей из готового отчёта coverage.py",
+        "https://coverage.readthedocs.io/en/latest/commands/cmd_json.html",
+    ),
+    "type_errors": (
+        "Ошибки типов",
+        "Число ошибок файла в готовом JSON-отчёте mypy",
+        "https://mypy.readthedocs.io/en/stable/command_line.html",
+    ),
+    "lcom4": (
+        "Несвязность класса",
+        "Компоненты графа методов",
+        "https://www.aivosto.com/project/help/pm-oo-cohesion.html",
+    ),
+    "tcc": (
+        "Прямая связность",
+        "Доля напрямую связанных публичных методов",
+        "https://www.aivosto.com/project/help/pm-oo-cohesion.html",
+    ),
+    "lcc": (
+        "Косвенная связность",
+        "Доля связанных путями публичных методов",
+        "https://www.aivosto.com/project/help/pm-oo-cohesion.html",
+    ),
+    "mhf": (
+        "Скрытие методов",
+        "Доля методов с ведущим подчёркиванием",
+        "https://www.aivosto.com/project/help/pm-oo-mood.html",
+    ),
+    "ahf": (
+        "Скрытие атрибутов",
+        "Доля атрибутов с ведущим подчёркиванием",
+        "https://www.aivosto.com/project/help/pm-oo-mood.html",
+    ),
+    "dit": (
+        "Глубина наследования",
+        "Глубина в локальном графе классов",
+        "https://www.aivosto.com/project/help/pm-oo-mood.html",
+    ),
+    "noc": (
+        "Прямые потомки",
+        "Число прямых потомков в проекте",
+        "https://www.aivosto.com/project/help/pm-oo-mood.html",
+    ),
+    "annotated_functions": (
+        "Аннотации функций",
+        "Доля полностью аннотированных публичных функций",
+        "https://typing.python.org/en/latest/reference/quality.html",
+    ),
+    "annotated_parameters": (
+        "Аннотации параметров",
+        "Доля явно аннотированных параметров публичных функций",
+        "https://typing.python.org/en/latest/reference/quality.html",
+    ),
+    "any_count": (
+        "Тип Any",
+        "Явные и неявные появления Any",
+        "https://typing.python.org/en/latest/reference/quality.html",
+    ),
+    "volatility": (
+        "Изменчивость",
+        "Частота и объём изменений по Git",
+        "https://git-scm.com/docs/git-log",
+    ),
+    "mutation_coverage": (
+        "Мутационное покрытие",
+        "Доля убитых мутантов по готовому отчёту",
+        "https://mutmut.readthedocs.io/en/latest/",
+    ),
+    "exact_clones": (
+        "Точные клоны",
+        "Доля строк файла в точных копиях",
+        "https://jscpd.dev/reference/cli",
+    ),
+    "parametrized_clones": (
+        "Параметризованные клоны",
+        "Доля строк в копиях с изменёнными именами и литералами",
+        "https://jscpd.dev/reference/cli",
+    ),
+    "gapped_clones": (
+        "Клоны с пропусками",
+        "Доля строк в объединённых фрагментах с пропусками",
+        "https://jscpd.dev/reference/cli",
+    ),
+    "structural_clones": (
+        "Структурные клоны",
+        "Доля строк в сходных функциях и методах",
+        "https://jscpd.dev/guides/similarity",
+    ),
+    "dead_comments": (
+        "Закомментированный код",
+        "Число находок Ruff ERA001",
+        "https://docs.astral.sh/ruff/rules/commented-out-code/",
+    ),
     "imports": (
-        "Импорты", "Синтаксические объявления import и from import, включая локальные",
+        "Импорты",
+        "Синтаксические объявления import и from import, включая локальные",
         "https://docs.python.org/3/library/ast.html#ast.Import",
     ),
     "symbols": (
-        "Глобальные имена", "Определения верхнего уровня, аннотации входов и выхода функций",
+        "Глобальные имена",
+        "Определения верхнего уровня, аннотации входов и выхода функций",
         "https://docs.python.org/3/library/ast.html#ast.FunctionDef",
     ),
 }
 
 
 def parser():
-    command = argparse.ArgumentParser(prog="pyrobocop", description="Статические метрики качества проекта Python")
-    command.add_argument("path", type=Path, help="Файл Python или директория для рекурсивного обхода")
-    command.add_argument("--all", action="store_true", help="Показать все доступные метрики и перечни")
-    command.add_argument("-v", "--verbose", action="store_true", help="Добавить определения метрик и ссылки")
+    command = argparse.ArgumentParser(
+        prog="pyrobocop",
+        description="Статические метрики качества проекта Python",
+    )
+    command.add_argument(
+        "path",
+        type=Path,
+        help="Файл Python или директория для рекурсивного обхода",
+    )
+    command.add_argument(
+        "--all",
+        action="store_true",
+        help="Показать все доступные метрики и перечни",
+    )
+    command.add_argument(
+        "-v",
+        "--verbose",
+        action="store_true",
+        help="Добавить определения метрик и ссылки",
+    )
+    command.add_argument(
+        "--coverage-report", type=Path, help="Готовый JSON-отчёт coverage.py"
+    )
+    command.add_argument(
+        "--mypy-report", type=Path, help="Готовый JSON-отчёт mypy"
+    )
+    command.add_argument(
+        "--mutation-report", type=Path, help="Готовый JSON-отчёт mutmut"
+    )
     for key in METRICS:
-        command.add_argument("--" + key.replace("_", "-"), action="store_true", help=METRICS[key][0])
+        command.add_argument(
+            "--" + key.replace("_", "-"),
+            action="store_true",
+            help=METRICS[key][0],
+        )
     for key in config.DEFAULTS:
         command.add_argument(
             "--" + key.replace("_", "-"),
@@ -76,9 +223,12 @@ def parser():
 
 def selection(options):
     chosen = [key for key in METRICS if getattr(options, key)]
-    return list(METRICS) if options.all else chosen or [
-        key for key in METRICS if key not in ("imports", "symbols")
-    ]
+    return (
+        list(METRICS)
+        if options.all
+        else chosen
+        or [key for key in METRICS if key not in ("imports", "symbols")]
+    )
 
 
 def warning(value, limit, lower=False):
@@ -93,7 +243,9 @@ def functions(source, tree, key, limit):
     nodes = metrics.functions(tree)
     values = {
         "function_lines": lambda: metrics.lengths(source),
-        "cyclomatic": lambda: {node.lineno: metrics.cyclomatic(node) for node in nodes},
+        "cyclomatic": lambda: {
+            node.lineno: metrics.cyclomatic(node) for node in nodes
+        },
         "cognitive": lambda: metrics.complexities(source),
     }[key]()
     lines = []
@@ -125,11 +277,15 @@ def classes(tree, limit):
 
 def literals(found, limit):
     marked = warning(len(found), limit)
-    lines = [f"  none_count = {len(found)} (порог {limit}){' ПРЕДУПРЕЖДЕНИЕ' if marked else ''}"]
+    lines = [
+        f"  none_count = {len(found)} (порог {limit})"
+        f"{' ПРЕДУПРЕЖДЕНИЕ' if marked else ''}"
+    ]
     for item in found:
         lines.append(
             f"  {item['path']}:{item['line']}:{item['column']} -> "
-            f"модуль {item['module']} -> объект {item['object']} -> {item['reason']}"
+            f"модуль {item['module']} -> "
+            f"объект {item['object']} -> {item['reason']}"
         )
         lines.append(f"    -> {item['source'].strip()}")
     return lines, int(marked)
@@ -138,21 +294,28 @@ def literals(found, limit):
 def depth(path, limit):
     value = metrics.annotation_depth(path)
     marked = warning(value, limit)
-    return [f"  annotation_depth = {value} (порог {limit}){' ПРЕДУПРЕЖДЕНИЕ' if marked else ''}"], int(marked)
+    return [
+        f"  annotation_depth = {value} (порог {limit})"
+        f"{' ПРЕДУПРЕЖДЕНИЕ' if marked else ''}"
+    ], int(marked)
 
 
 def volume(tree):
     value = metrics.halstead(tree)
     return [
-        f"  halstead: n1={value['unique_operators']} n2={value['unique_operands']} "
-        f"N1={value['operators']} N2={value['operands']} V={value['volume']:.2f}"
+        f"  halstead: n1={value['unique_operators']} "
+        f"n2={value['unique_operands']} N1={value['operators']} "
+        f"N2={value['operands']} V={value['volume']:.2f}"
     ], 0
 
 
 def index(source, tree, limit):
     value = metrics.maintainability(source, tree)
     marked = warning(value, limit, lower=True)
-    return [f"  maintainability = {value:.2f} (минимум {limit:g}){' ПРЕДУПРЕЖДЕНИЕ' if marked else ''}"], int(marked)
+    return [
+        f"  maintainability = {value:.2f} (минимум {limit:g})"
+        f"{' ПРЕДУПРЕЖДЕНИЕ' if marked else ''}"
+    ], int(marked)
 
 
 def imports(source):
@@ -174,7 +337,10 @@ def symbols(source):
 
 def unused(path, root, found, limit):
     marked = warning(len(found), limit)
-    lines = [f"  dead_code = {len(found)} (порог {limit}){' ПРЕДУПРЕЖДЕНИЕ' if marked else ''}"]
+    lines = [
+        f"  dead_code = {len(found)} (порог {limit})"
+        f"{' ПРЕДУПРЕЖДЕНИЕ' if marked else ''}"
+    ]
     for item in found:
         lines.append(
             f"  {name(path, root)}:{item.first_lineno}:1 -> {item.message} "
@@ -183,26 +349,167 @@ def unused(path, root, found, limit):
     return lines, int(marked)
 
 
-def report(path, root, source, tree, chosen, options, dead):
+def coverage(path, root, report):
+    if report is None:
+        return ["  coverage = нет данных"], 0
+    value = reports.coverage(
+        report, path, root if root.is_dir() else root.parent
+    )
+    if value == "нет данных":
+        return ["  coverage = нет данных"], 0
+    lines = (
+        f"{value['lines']:.2f}%"
+        if value["lines"] != "нет данных"
+        else "нет данных"
+    )
+    branches = (
+        f"{value['branches']:.2f}%"
+        if value["branches"] != "нет данных"
+        else "нет данных"
+    )
+    return [f"  coverage: lines={lines} branches={branches}"], 0
+
+
+def typing(path, root, report):
+    if report is None:
+        return ["  type_errors = нет данных"], 0
+    value = reports.types(report, path, root if root.is_dir() else root.parent)
+    return [f"  type_errors = {value}"], 0
+
+
+def design(tree, key, path, root, ancestry):
+    lines = []
+    for node in metrics.classes(tree):
+        value = (
+            class_design.cohesion(node)
+            if key in ("lcom4", "tcc", "lcc")
+            else class_design.hiding(node)
+            if key in ("mhf", "ahf")
+            else ancestry[(name(path, root), node.lineno)]
+        )
+        note = " (частично)" if value.get("partial", False) else ""
+        lines.append(f"  {key} {node.name}:{node.lineno} = {value[key]}{note}")
+    return lines or [f"  {key}: нет классов"], 0
+
+
+def annotations(tree, key):
+    values = type_metrics.annotations(tree)
+    value = values[
+        {
+            "annotated_functions": "functions",
+            "annotated_parameters": "parameters",
+            "any_count": "any",
+        }[key]
+    ]
+    if key == "any_count":
+        return [f"  any_count = {value} (неявных {values['implicit_any']})"], 0
+    return [
+        f"  {key} = {value:.2f}%"
+        if value != "нет данных"
+        else f"  {key} = нет данных"
+    ], 0
+
+
+def volatility(path):
+    value = history.volatility(path)
+    if value == "нет данных":
+        return ["  volatility = нет данных"], 0
+    months = ", ".join(
+        f"{month}:{count}" for month, count in value["months"].items()
+    )
+    return [
+        f"  volatility = коммитов {value['commits']}, "
+        f"изменённых строк {value['changed_lines']}, "
+        f"период {value['first']}..{value['last']}, месяцы {months}"
+    ], 0
+
+
+def clones(path, key, found):
+    value = found.get(path, "нет данных")
+    if value == "нет данных":
+        return [f"  {key} = нет данных"], 0
+    name = {
+        "exact_clones": "exact",
+        "parametrized_clones": "renamed",
+        "gapped_clones": "gap",
+        "structural_clones": "ast",
+    }[key]
+    return [f"  {key} = {value[name]:.2f}%"], 0
+
+
+def comments(path, found):
+    return [f"  dead_comments = {found.get(path, 'нет данных')}"], 0
+
+
+def report(
+    path,
+    root,
+    source,
+    tree,
+    chosen,
+    options,
+    dead,
+    ancestry,
+    copied,
+    commented,
+):
     calculate = {
-        "function_lines": lambda: functions(source, tree, "function_lines", options.max_function_lines),
+        "function_lines": lambda: functions(
+            source, tree, "function_lines", options.max_function_lines
+        ),
         "class_methods": lambda: classes(tree, options.max_class_methods),
-        "cyclomatic": lambda: functions(source, tree, "cyclomatic", options.max_cyclomatic),
-        "cognitive": lambda: functions(source, tree, "cognitive", options.max_cognitive),
+        "cyclomatic": lambda: functions(
+            source, tree, "cyclomatic", options.max_cyclomatic
+        ),
+        "cognitive": lambda: functions(
+            source, tree, "cognitive", options.max_cognitive
+        ),
         "halstead": lambda: volume(tree),
-        "maintainability": lambda: index(source, tree, options.min_maintainability),
+        "maintainability": lambda: index(
+            source, tree, options.min_maintainability
+        ),
         "none_count": lambda: literals(
-            none_analysis.find(source, tree, path, root if root.is_dir() else root.parent),
+            none_analysis.find(
+                source, tree, path, root if root.is_dir() else root.parent
+            ),
             options.max_none_count,
         ),
         "annotation_depth": lambda: depth(path, options.max_annotation_depth),
-        "dead_code": lambda: unused(path, root, dead.get(path.resolve(), []), options.max_dead_code),
+        "dead_code": lambda: unused(
+            path, root, dead.get(path.resolve(), []), options.max_dead_code
+        ),
+        "coverage": lambda: coverage(path, root, options.coverage_report),
+        "type_errors": lambda: typing(path, root, options.mypy_report),
+        "lcom4": lambda: design(tree, "lcom4", path, root, ancestry),
+        "tcc": lambda: design(tree, "tcc", path, root, ancestry),
+        "lcc": lambda: design(tree, "lcc", path, root, ancestry),
+        "mhf": lambda: design(tree, "mhf", path, root, ancestry),
+        "ahf": lambda: design(tree, "ahf", path, root, ancestry),
+        "dit": lambda: design(tree, "dit", path, root, ancestry),
+        "noc": lambda: design(tree, "noc", path, root, ancestry),
+        "annotated_functions": lambda: annotations(
+            tree, "annotated_functions"
+        ),
+        "annotated_parameters": lambda: annotations(
+            tree, "annotated_parameters"
+        ),
+        "any_count": lambda: annotations(tree, "any_count"),
+        "volatility": lambda: volatility(path),
+        "exact_clones": lambda: clones(path, "exact_clones", copied),
+        "parametrized_clones": lambda: clones(
+            path, "parametrized_clones", copied
+        ),
+        "gapped_clones": lambda: clones(path, "gapped_clones", copied),
+        "structural_clones": lambda: clones(path, "structural_clones", copied),
+        "dead_comments": lambda: comments(path, commented),
         "imports": lambda: imports(source),
         "symbols": lambda: symbols(source),
     }
     lines = []
     warnings = 0
     for key in chosen:
+        if key == "mutation_coverage":
+            continue
         entries, count = calculate[key]()
         lines.extend(entries)
         warnings += count
@@ -237,7 +544,13 @@ def main(arguments=None):
     try:
         paths = analysis.paths(options.path)
         limits = config.load(options.path)
-        limits.update({key: value for key in limits if (value := getattr(options, key)) is not None})
+        limits.update(
+            {
+                key: value
+                for key in limits
+                if (value := getattr(options, key)) is not None
+            }
+        )
         config.validate(limits)
     except ValueError as error:
         print(f"ОШИБКА {error}")
@@ -247,7 +560,11 @@ def main(arguments=None):
     if not paths:
         print(f"ОШИБКА Не найдено файлов Python: {options.path}")
         return 2
-    return execute(paths, options)
+    try:
+        return execute(paths, options)
+    except ValueError as error:
+        print(f"ОШИБКА {error}")
+        return 2
 
 
 def execute(paths, options):
@@ -257,9 +574,45 @@ def execute(paths, options):
     for path in paths:
         try:
             sources[path] = read(path)
-        except (OSError, UnicodeError, SyntaxError, tokenize.TokenError, LookupError) as error:
+        except (
+            OSError,
+            UnicodeError,
+            SyntaxError,
+            tokenize.TokenError,
+            LookupError,
+        ) as error:
             failures[path] = error
     dead = candidates(sources) if "dead_code" in chosen and sources else {}
+    copied = (
+        external_tools.clones(
+            {path: source for path, (source, _) in sources.items()}
+        )
+        if any(
+            key in chosen
+            for key in (
+                "exact_clones",
+                "parametrized_clones",
+                "gapped_clones",
+                "structural_clones",
+            )
+        )
+        else {}
+    )
+    commented = (
+        external_tools.comments(list(sources))
+        if "dead_comments" in chosen
+        else {}
+    )
+    ancestry = (
+        class_design.inheritance(
+            {
+                name(path, options.path): tree
+                for path, (_, tree) in sources.items()
+            }
+        )
+        if any(key in chosen for key in ("dit", "noc"))
+        else {}
+    )
     warnings = 0
     for path in paths:
         print(name(path, options.path))
@@ -268,10 +621,44 @@ def execute(paths, options):
             print(f"  ОШИБКА {type(error).__name__}: {error}")
             continue
         source, tree = sources[path]
-        lines, count = report(path, options.path, source, tree, chosen, options, dead)
-        print("\n".join(lines))
+        lines, count = report(
+            path,
+            options.path,
+            source,
+            tree,
+            chosen,
+            options,
+            dead,
+            ancestry,
+            copied,
+            commented,
+        )
+        if lines:
+            print("\n".join(lines))
         warnings += count
-    print(f"Итог: файлов {len(paths)}, предупреждений {warnings}, ошибок {len(failures)}")
+    if "mutation_coverage" in chosen:
+        value = (
+            reports.mutations(options.mutation_report)
+            if options.mutation_report
+            else "нет данных"
+        )
+        if value == "нет данных":
+            print("mutation_coverage = нет данных")
+        else:
+            coverage = (
+                f"{value['coverage']:.2f}%"
+                if value["coverage"] != "нет данных"
+                else "нет данных"
+            )
+            print(
+                f"mutation_coverage = {coverage} "
+                f"(убито {value['killed']}, выжило {value['survived']}, "
+                f"без тестов {value['no_tests']})"
+            )
+    print(
+        f"Итог: файлов {len(paths)}, предупреждений {warnings}, "
+        f"ошибок {len(failures)}"
+    )
     if options.verbose:
         describe(chosen)
     return 2 if failures else 0
