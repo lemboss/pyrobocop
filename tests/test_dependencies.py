@@ -1,5 +1,6 @@
 """Проверка списка зависимостей для установки из исходников."""
 
+import re
 import unittest
 from pathlib import Path
 
@@ -24,8 +25,8 @@ class TestDependencies(unittest.TestCase):
                 "optional-dependencies"
             ].get("tools", [])
         assert_that(
-            {item.split("==")[0] for item in tools},
-            equal_to({"coverage", "mutmut", "mypy", "ccloc"}),
+            {re.split(r"[<=>!~]", item, maxsplit=1)[0] for item in tools},
+            equal_to({"coverage", "mutmut", "mypy", "ccloc", "pylint"}),
         )
 
     def test_default_checks_have_runtime_commands(self):

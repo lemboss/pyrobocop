@@ -28,6 +28,7 @@ tools = [
     "coverage==7.16.2",
     "mutmut==3.10.0",
     "mypy==2.5.0",
+    "pylint>=3,<5",
 ]
 
 [project.scripts]

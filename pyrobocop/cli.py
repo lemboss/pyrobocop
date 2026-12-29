@@ -19,13 +19,14 @@ from pyrobocop import (
     type_metrics,
 )
 
-
 METRICS = {
     "function_lines": (
         "Строки функции",
         "NLOC функции по Lizard или SLOC по Radon при пропуске",
-        "https://github.com/terryyin/lizard "
-        "https://radon.readthedocs.io/en/master/api.html",
+        (
+            "https://github.com/terryyin/lizard "
+            "https://radon.readthedocs.io/en/master/api.html"
+        ),
     ),
     "class_methods": (
         "Методы класса",
@@ -40,8 +41,10 @@ METRICS = {
     "cognitive": (
         "Когнитивная сложность",
         "Оценка по complexipy или cognitive-complexity при повторном пропуске",
-        "https://complexipy.com/api-reference/ "
-        "https://github.com/Melevir/cognitive_complexity",
+        (
+            "https://complexipy.com/api-reference/ "
+            "https://github.com/Melevir/cognitive_complexity"
+        ),
     ),
     "halstead": (
         "Объём Холстеда",
@@ -70,7 +73,7 @@ METRICS = {
     ),
     "coverage": (
         "Покрытие",
-        "Доли покрытых строк и ветвей по файлам и проекту из отчёта coverage.py",
+        "Доли покрытых строк и ветвей из отчёта coverage.py",
         "https://coverage.readthedocs.io/en/latest/commands/cmd_json.html",
     ),
     "type_errors": (
@@ -163,6 +166,16 @@ METRICS = {
         "Число находок Ruff ERA001",
         "https://docs.astral.sh/ruff/rules/commented-out-code/",
     ),
+    "style": (
+        "Стиль кода",
+        "Формат Ruff и число нарушений правил E/W в пределах PEP 8",
+        "https://peps.python.org/pep-0008/ https://docs.astral.sh/ruff/formatter/",
+    ),
+    "pylint": (
+        "Диагностика Pylint",
+        "Число и расположение сообщений Pylint",
+        "https://pylint.readthedocs.io/en/stable/user_guide/usage/output.html",
+    ),
     "imports": (
         "Импорты",
         "Синтаксические объявления import и from import, включая локальные",
@@ -223,11 +236,16 @@ def parser():
 
 def selection(options):
     chosen = [key for key in METRICS if getattr(options, key)]
+    optional = ("style", "pylint")
     return (
-        list(METRICS)
+        [key for key in METRICS if key not in optional or key in chosen]
         if options.all
         else chosen
-        or [key for key in METRICS if key not in ("imports", "symbols")]
+        or [
+            key
+            for key in METRICS
+            if key not in ("imports", "symbols", *optional)
+        ]
     )
 
 
@@ -278,8 +296,10 @@ def classes(tree, limit):
 def literals(found, limit):
     marked = warning(len(found), limit)
     lines = [
-        f"  none_count = {len(found)} (порог {limit})"
-        f"{' ПРЕДУПРЕЖДЕНИЕ' if marked else ''}"
+        (
+            f"  none_count = {len(found)} (порог {limit})"
+            f"{' ПРЕДУПРЕЖДЕНИЕ' if marked else ''}"
+        )
     ]
     for item in found:
         lines.append(
@@ -295,17 +315,21 @@ def depth(path, limit):
     value = metrics.annotation_depth(path)
     marked = warning(value, limit)
     return [
-        f"  annotation_depth = {value} (порог {limit})"
-        f"{' ПРЕДУПРЕЖДЕНИЕ' if marked else ''}"
+        (
+            f"  annotation_depth = {value} (порог {limit})"
+            f"{' ПРЕДУПРЕЖДЕНИЕ' if marked else ''}"
+        )
     ], int(marked)
 
 
 def volume(tree):
     value = metrics.halstead(tree)
     return [
-        f"  halstead: n1={value['unique_operators']} "
-        f"n2={value['unique_operands']} N1={value['operators']} "
-        f"N2={value['operands']} V={value['volume']:.2f}"
+        (
+            f"  halstead: n1={value['unique_operators']} "
+            f"n2={value['unique_operands']} N1={value['operators']} "
+            f"N2={value['operands']} V={value['volume']:.2f}"
+        )
     ], 0
 
 
@@ -313,8 +337,10 @@ def index(source, tree, limit):
     value = metrics.maintainability(source, tree)
     marked = warning(value, limit, lower=True)
     return [
-        f"  maintainability = {value:.2f} (минимум {limit:g})"
-        f"{' ПРЕДУПРЕЖДЕНИЕ' if marked else ''}"
+        (
+            f"  maintainability = {value:.2f} (минимум {limit:g})"
+            f"{' ПРЕДУПРЕЖДЕНИЕ' if marked else ''}"
+        )
     ], int(marked)
 
 
@@ -338,8 +364,10 @@ def symbols(source):
 def unused(path, root, found, limit):
     marked = warning(len(found), limit)
     lines = [
-        f"  dead_code = {len(found)} (порог {limit})"
-        f"{' ПРЕДУПРЕЖДЕНИЕ' if marked else ''}"
+        (
+            f"  dead_code = {len(found)} (порог {limit})"
+            f"{' ПРЕДУПРЕЖДЕНИЕ' if marked else ''}"
+        )
     ]
     for item in found:
         lines.append(
@@ -361,7 +389,11 @@ def coverage(path, root, report):
 
 
 def coverage_text(label, value):
-    lines = f"{value['lines']:.2f}%" if value["lines"] != "нет данных" else "нет данных"
+    lines = (
+        f"{value['lines']:.2f}%"
+        if value["lines"] != "нет данных"
+        else "нет данных"
+    )
     branches = (
         f"{value['branches']:.2f}%"
         if value["branches"] != "нет данных"
@@ -418,9 +450,11 @@ def volatility(path):
         f"{month}:{count}" for month, count in value["months"].items()
     )
     return [
-        f"  volatility = коммитов {value['commits']}, "
-        f"изменённых строк {value['changed_lines']}, "
-        f"период {value['first']}..{value['last']}, месяцы {months}"
+        (
+            f"  volatility = коммитов {value['commits']}, "
+            f"изменённых строк {value['changed_lines']}, "
+            f"период {value['first']}..{value['last']}, месяцы {months}"
+        )
     ], 0
 
 
@@ -443,6 +477,33 @@ def comments(path, found):
     return [f"  dead_comments = {found.get(path, 'нет данных')}"], 0
 
 
+def style(path, found):
+    value = found[path]
+    lines = [
+        (
+            f"  style: format={'да' if value['formatted'] else 'нет'} "
+            f"pep8={len(value['violations'])}"
+        )
+    ]
+    for item in value["violations"]:
+        lines.append(
+            f"  {item['location']['row']}:{item['location']['column']} "
+            f"{item['code']} {item['message']}"
+        )
+    return lines, int(not value["formatted"]) + len(value["violations"])
+
+
+def pylint(path, found):
+    items = found[path]
+    lines = [f"  pylint = {len(items)}"]
+    for item in items:
+        lines.append(
+            f"  {item['line']}:{item['column'] + 1} "
+            f"{item['message-id']} {item['message']}"
+        )
+    return lines, len(items)
+
+
 def report(
     path,
     root,
@@ -454,6 +515,8 @@ def report(
     ancestry,
     copied,
     commented,
+    styled,
+    linted,
 ):
     calculate = {
         "function_lines": lambda: functions(
@@ -504,6 +567,8 @@ def report(
         "gapped_clones": lambda: clones(path, "gapped_clones", copied),
         "structural_clones": lambda: clones(path, "structural_clones", copied),
         "dead_comments": lambda: comments(path, commented),
+        "style": lambda: style(path, styled),
+        "pylint": lambda: pylint(path, linted),
         "imports": lambda: imports(source),
         "symbols": lambda: symbols(source),
     }
@@ -605,6 +670,8 @@ def execute(paths, options):
         if "dead_comments" in chosen
         else {}
     )
+    styled = external_tools.style(list(sources)) if "style" in chosen else {}
+    linted = external_tools.pylint(list(sources)) if "pylint" in chosen else {}
     ancestry = (
         class_design.inheritance(
             {
@@ -634,6 +701,8 @@ def execute(paths, options):
             ancestry,
             copied,
             commented,
+            styled,
+            linted,
         )
         if lines:
             print("\n".join(lines))

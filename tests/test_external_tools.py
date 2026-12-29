@@ -1,4 +1,4 @@
-"""Проверки результатов jscpd и Ruff."""
+"""Проверки результатов внешних статических анализаторов."""
 
 import sys
 import tempfile
@@ -20,7 +20,9 @@ class TestExternalTools(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "empty.py"
             assert_that(
-                external_tools.shares({"duplicates": []}, {path: ""})[path]["exact"],
+                external_tools.shares({"duplicates": []}, {path: ""})[path][
+                    "exact"
+                ],
                 equal_to("нет данных"),
             )
 
@@ -76,6 +78,82 @@ class TestExternalTools(unittest.TestCase):
             path = Path(folder) / "sample.py"
             with self.assertRaisesRegex(ValueError, "Ruff недоступен"):
                 external_tools.comments([path], (str(path.parent / "absent"),))
+
+    def test_style_finds_unformatted_file(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "sample.py"
+            path.write_text("value=7\n", encoding="utf-8")
+            assert_that(
+                external_tools.style([path])[path]["formatted"],
+                equal_to(False),
+            )
+
+    def test_style_accepts_formatted_file(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "sample.py"
+            path.write_text("value = 7\n", encoding="utf-8")
+            assert_that(
+                external_tools.style([path])[path],
+                equal_to({"formatted": True, "violations": []}),
+            )
+
+    def test_style_finds_pep8_violation(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "sample.py"
+            path.write_text("value = 7  \n", encoding="utf-8")
+            assert_that(
+                [
+                    item["code"]
+                    for item in external_tools.style([path])[path][
+                        "violations"
+                    ]
+                ],
+                equal_to(["W291"]),
+            )
+
+    def test_pylint_accepts_diagnostic_exit_code(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            path = root / "sample.py"
+            script = root / "pylint.py"
+            script.write_text(
+                "import json, sys\n"
+                f"print(json.dumps([{{'abspath': {str(path)!r}, "
+                "'message-id': 'C0103', 'line': 1, 'column': 0, "
+                "'message': 'Invalid name'}]))\n"
+                "sys.exit(16)\n",
+                encoding="utf-8",
+            )
+            assert_that(
+                external_tools.pylint([path], (sys.executable, str(script)))[
+                    path
+                ][0]["message-id"],
+                equal_to("C0103"),
+            )
+
+    def test_pylint_rejects_usage_error(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            path = root / "sample.py"
+            script = root / "pylint.py"
+            script.write_text("import sys\nsys.exit(32)\n", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "Pylint не проверил"):
+                external_tools.pylint([path], (sys.executable, str(script)))
+
+    def test_pylint_rejects_malformed_diagnostic(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            path = root / "sample.py"
+            script = root / "pylint.py"
+            script.write_text(
+                "import json\n"
+                f"print(json.dumps([{{'abspath': {str(path)!r}}}]))\n",
+                encoding="utf-8",
+            )
+            with self.assertRaisesRegex(
+                ValueError, "Неверный формат отчёта Pylint"
+            ):
+                external_tools.pylint([path], (sys.executable, str(script)))
 
     def test_missing_jscpd_command_is_an_error(self):
         with tempfile.TemporaryDirectory() as folder:

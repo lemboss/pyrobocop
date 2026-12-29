@@ -6,7 +6,6 @@ import sys
 import tempfile
 from pathlib import Path
 
-
 KINDS = {"exact": "exact", "renamed": "renamed", "gap": "gap", "ast": "ast"}
 
 
@@ -88,6 +87,121 @@ def comments(paths, command=("ruff",)):
         return counts
     except (KeyError, TypeError, ValueError) as error:
         raise ValueError(f"Неверный формат отчёта Ruff: {error}") from error
+
+
+def style(paths, command=("ruff",)):
+    if not paths:
+        return {}
+    names = {path.resolve(): path for path in paths}
+    found = {path: {"formatted": True, "violations": []} for path in paths}
+    for action, arguments in (
+        ("форматирование", ("format", "--check")),
+        ("правила PEP 8", ("check", "--select", "E,W")),
+    ):
+        try:
+            result = subprocess.run(
+                [
+                    *binary(command),
+                    *arguments,
+                    "--isolated",
+                    "--no-cache",
+                    "--line-length",
+                    "79",
+                    "--output-format",
+                    "json",
+                    *(str(path) for path in paths),
+                ],
+                capture_output=True,
+                text=True,
+                timeout=60,
+                check=False,
+            )
+        except FileNotFoundError as error:
+            raise ValueError(f"Ruff недоступен: {command[0]}") from error
+        except subprocess.TimeoutExpired as error:
+            raise ValueError(
+                f"Ruff превысил время ожидания: {action}"
+            ) from error
+        if result.returncode not in (0, 1):
+            raise ValueError(
+                f"Ruff не проверил {action}: {result.stderr.strip()}"
+            )
+        try:
+            items = json.loads(result.stdout)
+            for item in items:
+                path = names.get(Path(item["filename"]).resolve())
+                if path is not None:
+                    if action == "форматирование":
+                        found[path]["formatted"] = False
+                    else:
+                        found[path]["violations"].append(
+                            {
+                                "code": item["code"],
+                                "message": item["message"],
+                                "location": {
+                                    "row": item["location"]["row"],
+                                    "column": item["location"]["column"],
+                                },
+                            }
+                        )
+        except (KeyError, TypeError, ValueError) as error:
+            raise ValueError(
+                f"Неверный формат отчёта Ruff: {error}"
+            ) from error
+    return found
+
+
+def pylint(paths, command=("pylint",)):
+    if not paths:
+        return {}
+    try:
+        result = subprocess.run(
+            [
+                *binary(command),
+                "--output-format=json",
+                "--reports=n",
+                "--score=n",
+                "--persistent=n",
+                *(str(path) for path in paths),
+            ],
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+        )
+    except FileNotFoundError as error:
+        raise ValueError(f"Pylint недоступен: {command[0]}") from error
+    except subprocess.TimeoutExpired as error:
+        raise ValueError("Pylint превысил время ожидания") from error
+    if (
+        result.returncode & 32
+        or result.returncode > 31
+        or result.returncode < 0
+    ):
+        raise ValueError(
+            f"Pylint не проверил исходники: {result.stderr.strip()}"
+        )
+    try:
+        names = {path.resolve(): path for path in paths}
+        found = {path: [] for path in paths}
+        for item in json.loads(result.stdout):
+            path = names.get(
+                Path(
+                    item["abspath"] if "abspath" in item else item["path"]
+                ).resolve()
+            )
+            if path is not None:
+                found[path].append(
+                    {
+                        "line": item["line"],
+                        "column": item["column"],
+                        "message-id": item["message-id"],
+                        "message": item["message"],
+                    }
+                )
+        return found
+    except (KeyError, TypeError, ValueError) as error:
+        raise ValueError(f"Неверный формат отчёта Pylint: {error}") from error
 
 
 def clones(sources, command=("jscpd",)):

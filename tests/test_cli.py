@@ -7,6 +7,7 @@ import tempfile
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
+from unittest.mock import patch
 
 from pyrobocop.cli import main
 
@@ -95,9 +96,12 @@ class TestCli(unittest.TestCase):
             )
             output = io.StringIO()
             with redirect_stdout(output):
-                main([str(root), "--coverage", "--coverage-report", str(report)])
+                main(
+                    [str(root), "--coverage", "--coverage-report", str(report)]
+                )
             assert_that(
-                "coverage_total: lines=75.00% branches=50.00%" in output.getvalue(),
+                "coverage_total: lines=75.00% branches=50.00%"
+                in output.getvalue(),
                 equal_to(True),
             )
 
@@ -224,8 +228,7 @@ class TestCli(unittest.TestCase):
                 )
             assert_that(
                 "mutation_coverage = нет данных "
-                "(убито 0, выжило 0, без тестов 0)"
-                in output.getvalue(),
+                "(убито 0, выжило 0, без тестов 0)" in output.getvalue(),
                 equal_to(True),
             )
 
@@ -238,6 +241,49 @@ class TestCli(unittest.TestCase):
                 main([str(path), "--dead-comments"])
             assert_that(
                 "dead_comments = 1" in output.getvalue(), equal_to(True)
+            )
+
+    def test_style_reports_format_without_changing_source(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "sample.py"
+            path.write_text("value=7\n", encoding="utf-8")
+            output = io.StringIO()
+            with redirect_stdout(output):
+                main([str(path), "--style"])
+            assert_that(
+                "style: format=нет" in output.getvalue()
+                and path.read_text(encoding="utf-8") == "value=7\n",
+                equal_to(True),
+            )
+
+    def test_pylint_reports_diagnostic(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            path = root / "sample.py"
+            path.write_text("value = 7\n", encoding="utf-8")
+            script = root / "pylint"
+            script.write_text(
+                "#!/usr/bin/env python3\nimport json, sys\n"
+                f"print(json.dumps([{{'abspath': {str(path)!r}, "
+                "'message-id': 'C0103', 'line': 1, 'column': 0, "
+                "'message': 'Invalid name'}]))\n"
+                "sys.exit(16)\n",
+                encoding="utf-8",
+            )
+            script.chmod(0o755)
+            output = io.StringIO()
+            with (
+                patch.dict(
+                    os.environ,
+                    {"PATH": f"{root}{os.pathsep}{os.environ['PATH']}"},
+                ),
+                redirect_stdout(output),
+            ):
+                main([str(path), "--pylint"])
+            assert_that(
+                "pylint = 1" in output.getvalue()
+                and "C0103" in output.getvalue(),
+                equal_to(True),
             )
 
     def test_exact_clones_cover_each_copy(self):
@@ -263,7 +309,9 @@ class TestCli(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "empty.py"
             path.write_text("", encoding="utf-8")
-            (Path(folder) / "sample.py").write_text("value = 7\n", encoding="utf-8")
+            (Path(folder) / "sample.py").write_text(
+                "value = 7\n", encoding="utf-8"
+            )
             output = io.StringIO()
             with redirect_stdout(output):
                 main([folder])
