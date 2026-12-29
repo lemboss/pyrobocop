@@ -25,7 +25,7 @@ class TestDependencies(unittest.TestCase):
             ].get("tools", [])
         assert_that(
             {item.split("==")[0] for item in tools},
-            equal_to({"coverage", "mutmut", "mypy"}),
+            equal_to({"coverage", "mutmut", "mypy", "ccloc"}),
         )
 
     def test_default_checks_have_runtime_commands(self):

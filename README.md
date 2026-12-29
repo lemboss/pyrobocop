@@ -103,3 +103,13 @@ pyrobocop путь/к/проекту --coverage-report coverage.json --mypy-repo
 python3 -m pip install '.[test]'
 python3 -m unittest discover -s tests -v
 ```
+
+## Подсчёт строк проекта
+
+После установки зависимостей из `requirements.txt` запустите в корне репозитория:
+
+```bash
+ccloc . -e .py -x .venv -x venv -x __pycache__ -x build
+```
+
+Команда считает файлы Python в исходниках и тестах, исключая виртуальное окружение, кеш и копии в `build`. Отчёт показывает общее число строк, пустые строки, комментарии и строки кода.

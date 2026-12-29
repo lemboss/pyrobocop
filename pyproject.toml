@@ -24,6 +24,7 @@ dependencies = [
 [project.optional-dependencies]
 test = ["PyHamcrest>=2,<3"]
 tools = [
+    "ccloc==0.1.6",
     "coverage==7.16.2",
     "mutmut==3.10.0",
     "mypy==2.5.0",
