@@ -825,14 +825,18 @@ def execute(paths, options):
         diagnostics.render(resolved.report)
     if options.report_dir:
         try:
-            diagnostics.save(all_reports, options.report_dir, resolved=resolved)
+            metric_document = {
+                "selected": chosen,
+                "thresholds": {key: getattr(options, key) for key in config.DEFAULTS},
+                "files": metric_files,
+                "project": project_values,
+            }
+            diagnostics.save(
+                all_reports, options.report_dir, resolved=resolved,
+                metrics=metric_document,
+            )
             if chosen:
-                diagnostics.dump(options.report_dir / "metrics.json", {
-                    "selected": chosen,
-                    "thresholds": {key: getattr(options, key) for key in config.DEFAULTS},
-                    "files": metric_files,
-                    "project": project_values,
-                })
+                diagnostics.dump(options.report_dir / "metrics.json", metric_document)
         except OSError as error:
             print(f"ОШИБКА сохранения отчётов: {error}")
             incomplete += 1

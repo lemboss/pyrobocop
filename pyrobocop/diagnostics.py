@@ -8,7 +8,7 @@ from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
-from pyrobocop import sarif_export
+from pyrobocop import html_summary, sarif_export
 
 
 @dataclass(frozen=True)
@@ -216,7 +216,7 @@ def render(report, *, details=True, original=False):
             print(f"    {item.properties['conflictReason']}")
 
 
-def save(reports, directory, *, resolved=None):
+def save(reports, directory, *, resolved=None, metrics=None):
     reports = list(reports)
     if resolved is None:
         from pyrobocop.reconciliation import resolve
@@ -236,7 +236,7 @@ def save(reports, directory, *, resolved=None):
     dump(directory / "unified.json", resolved.document())
     dump(directory / "unified.sarif", sarif_export.document([resolved.report]))
     save_csv([resolved.report], directory / "unified.csv", unified=True)
-    save_html(reports, directory / "report.html", resolved)
+    save_html(reports, directory / "report.html", resolved, metrics=metrics)
 
 
 def csv_cell(value):
@@ -292,7 +292,7 @@ def html_section(report, *, unified=False):
     summary = report.summary()
     counts = ", ".join(f"{key}: {value}" for key, value in summary["by_rule"].items())
     rows = []
-    for item in report.findings:
+    for index, item in enumerate(report.findings):
         contested = item.properties.get("category") == "contested_perfume"
         excluded = item.properties.get("category") == "policy_excluded"
         label = finding_label(item)
@@ -300,10 +300,11 @@ def html_section(report, *, unified=False):
                  item.rule, label, item.message)
         css = ' class="contested"' if contested or excluded else ' class="perfume"' if item.is_perfume else ""
         evidence = html_evidence(item) if unified else ""
-        rows.append(f"<tr{css}>" + "".join(f"<td>{escape(str(cell))}</td>" for cell in cells) + evidence + "</tr>")
+        anchor = f' id="finding-{index}"' if unified else ""
+        rows.append(f"<tr{anchor}{css}>" + "".join(f"<td>{escape(str(cell))}</td>" for cell in cells) + evidence + "</tr>")
     extra_header = "<th>Источники и обоснование</th>" if unified else ""
     name = "Единый отчёт" if unified else report.tool
-    opened = " open" if unified else ""
+    opened = ' id="unified-findings" open' if unified else ""
     contested_count = sum(f.properties.get("category") == "contested_perfume" for f in report.findings)
     excluded_count = sum(f.properties.get("category") == "policy_excluded" for f in report.findings)
     observations = summary["observation_count"] - contested_count - excluded_count
@@ -321,8 +322,7 @@ def html_section(report, *, unified=False):
     )
 
 
-def save_html(reports, path, resolved):
-    summary = resolved.summary()
+def save_html(reports, path, resolved, *, metrics=None):
     sections = "".join(html_section(report) for report in reports)
     decisions = "".join(
         f"<li>{html.escape(item['tool'])}: {html.escape(', '.join(item['keep']))}"
@@ -346,14 +346,9 @@ def save_html(reports, path, resolved):
         'td:nth-child(3){font-family:monospace}.perfume{background:#e8f5e9;color:#176435}'
         '.contested{background:#fff3dc;color:#804b00}.evidence{padding:4px;margin:0}'
         '.evidence summary{font-size:14px}.evidence ul{padding-left:16px}'
-        '</style></head><body>'
-        f'<h1>Pyrobocop — статический анализ</h1><p>Анализаторов: {len(reports)}. '
-        f'Уникальных замечаний: {summary["warning_count"]}. '
-        f'Исходных: {summary["raw_warning_count"]}; повторов: {summary["duplicate_warning_count"]}; '
-        f'исключено политикой: {summary["excluded_warning_count"]}. '
-        f'Code Perfumes: {summary["perfume_count"]}; спорных: {summary["contested_perfume_count"]}. '
-        f'Наблюдений: {summary["observation_count"]}. Расхождений сложности: {summary["measurement_disagreement_count"]}. '
-        f'Неполных проверок: {summary["incomplete_count"]}.</p>'
+        f'{html_summary.STYLES}</style></head><body>'
+        '<h1>Pyrobocop — статический анализ</h1>'
+        f'{html_summary.render(resolved, metrics)}'
         f'<details><summary>Политика strict-compatible</summary><p>{limits}</p><ul>{decisions}</ul></details>'
         f'{html_section(resolved.report, unified=True)}<h2>Исходные отчёты</h2>'
         f'{sections}</body></html>', encoding="utf-8",
