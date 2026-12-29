@@ -220,6 +220,29 @@ class TestCli(unittest.TestCase):
                 output.getvalue().count("exact_clones = 100.00%"), equal_to(2)
             )
 
+    def test_empty_source_reports_missing_clone_data(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "empty.py"
+            path.write_text("", encoding="utf-8")
+            (Path(folder) / "sample.py").write_text("value = 7\n", encoding="utf-8")
+            output = io.StringIO()
+            with redirect_stdout(output):
+                main([folder])
+            assert_that(
+                all(
+                    f"{key} = нет данных" in output.getvalue()
+                    for key in (
+                        "exact_clones",
+                        "parametrized_clones",
+                        "gapped_clones",
+                        "structural_clones",
+                    )
+                )
+                and "Итог: файлов 2," in output.getvalue()
+                and "ошибок 0" in output.getvalue(),
+                equal_to(True),
+            )
+
     def test_exact_clones_accept_relative_project_path(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)

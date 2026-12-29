@@ -16,6 +16,14 @@ except ImportError:
 class TestExternalTools(unittest.TestCase):
     """Проверяет доли клонов и находки внешних команд."""
 
+    def test_empty_source_has_no_clone_data(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "empty.py"
+            assert_that(
+                external_tools.shares({"duplicates": []}, {path: ""})[path]["exact"],
+                equal_to("нет данных"),
+            )
+
     def test_exact_clone_covers_both_copies(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)

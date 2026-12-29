@@ -434,6 +434,8 @@ def clones(path, key, found):
         "gapped_clones": "gap",
         "structural_clones": "ast",
     }[key]
+    if value[name] == "нет данных":
+        return [f"  {key} = нет данных"], 0
     return [f"  {key} = {value[name]:.2f}%"], 0
 
 
