@@ -62,6 +62,45 @@ class TestCli(unittest.TestCase):
                 "coverage = нет данных" in output.getvalue(), equal_to(True)
             )
 
+    def test_coverage_prints_project_total(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            for name in ("first.py", "second.py"):
+                (root / name).write_text("value = 7\n", encoding="utf-8")
+            report = root / "coverage.json"
+            report.write_text(
+                json.dumps(
+                    {
+                        "files": {
+                            "first.py": {
+                                "summary": {
+                                    "covered_lines": 1,
+                                    "num_statements": 2,
+                                    "covered_branches": 1,
+                                    "num_branches": 2,
+                                }
+                            },
+                            "second.py": {
+                                "summary": {
+                                    "covered_lines": 8,
+                                    "num_statements": 10,
+                                    "covered_branches": 3,
+                                    "num_branches": 6,
+                                }
+                            },
+                        }
+                    }
+                ),
+                encoding="utf-8",
+            )
+            output = io.StringIO()
+            with redirect_stdout(output):
+                main([str(root), "--coverage", "--coverage-report", str(report)])
+            assert_that(
+                "coverage_total: lines=75.00% branches=50.00%" in output.getvalue(),
+                equal_to(True),
+            )
+
     def test_invalid_coverage_report_returns_error_code(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "sample.py"

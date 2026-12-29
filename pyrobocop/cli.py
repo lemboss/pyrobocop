@@ -70,7 +70,7 @@ METRICS = {
     ),
     "coverage": (
         "Покрытие",
-        "Доли покрытых строк и ветвей из готового отчёта coverage.py",
+        "Доли покрытых строк и ветвей по файлам и проекту из отчёта coverage.py",
         "https://coverage.readthedocs.io/en/latest/commands/cmd_json.html",
     ),
     "type_errors": (
@@ -357,17 +357,17 @@ def coverage(path, root, report):
     )
     if value == "нет данных":
         return ["  coverage = нет данных"], 0
-    lines = (
-        f"{value['lines']:.2f}%"
-        if value["lines"] != "нет данных"
-        else "нет данных"
-    )
+    return [coverage_text("  coverage", value)], 0
+
+
+def coverage_text(label, value):
+    lines = f"{value['lines']:.2f}%" if value["lines"] != "нет данных" else "нет данных"
     branches = (
         f"{value['branches']:.2f}%"
         if value["branches"] != "нет данных"
         else "нет данных"
     )
-    return [f"  coverage: lines={lines} branches={branches}"], 0
+    return f"{label}: lines={lines} branches={branches}"
 
 
 def typing(path, root, report):
@@ -638,6 +638,21 @@ def execute(paths, options):
         if lines:
             print("\n".join(lines))
         warnings += count
+    if "coverage" in chosen:
+        value = (
+            reports.coverage_total(
+                options.coverage_report,
+                paths,
+                options.path if options.path.is_dir() else options.path.parent,
+            )
+            if options.coverage_report
+            else "нет данных"
+        )
+        print(
+            "coverage_total = нет данных"
+            if value == "нет данных"
+            else coverage_text("coverage_total", value)
+        )
     if "mutation_coverage" in chosen:
         value = (
             reports.mutations(options.mutation_report)

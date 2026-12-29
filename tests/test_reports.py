@@ -76,6 +76,102 @@ class TestReports(unittest.TestCase):
                 equal_to({"lines": 75.0, "branches": "нет данных"}),
             )
 
+    def test_coverage_total_weights_files_by_statement_and_branch_counts(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            report = root / "coverage.json"
+            report.write_text(
+                json.dumps(
+                    {
+                        "files": {
+                            "first.py": {
+                                "summary": {
+                                    "covered_lines": 1,
+                                    "num_statements": 2,
+                                    "covered_branches": 1,
+                                    "num_branches": 2,
+                                }
+                            },
+                            "second.py": {
+                                "summary": {
+                                    "covered_lines": 8,
+                                    "num_statements": 10,
+                                    "covered_branches": 3,
+                                    "num_branches": 6,
+                                }
+                            },
+                            "excluded.py": {
+                                "summary": {
+                                    "covered_lines": 0,
+                                    "num_statements": 100,
+                                    "covered_branches": 0,
+                                    "num_branches": 100,
+                                }
+                            },
+                        }
+                    }
+                ),
+                encoding="utf-8",
+            )
+            assert_that(
+                reports.coverage_total(
+                    report, [root / "first.py", root / "second.py"], root
+                ),
+                equal_to({"lines": 75.0, "branches": 50.0}),
+            )
+
+    def test_coverage_total_has_no_data_when_a_file_is_missing(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            report = root / "coverage.json"
+            report.write_text(
+                json.dumps(
+                    {
+                        "files": {
+                            "first.py": {
+                                "summary": {"covered_lines": 1, "num_statements": 2}
+                            }
+                        }
+                    }
+                ),
+                encoding="utf-8",
+            )
+            assert_that(
+                reports.coverage_total(
+                    report, [root / "first.py", root / "second.py"], root
+                ),
+                equal_to("нет данных"),
+            )
+
+    def test_coverage_total_has_no_branch_data_without_branch_measurement(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            report = root / "coverage.json"
+            report.write_text(
+                json.dumps(
+                    {
+                        "files": {
+                            "first.py": {
+                                "summary": {"covered_lines": 1, "num_statements": 2}
+                            }
+                        }
+                    }
+                ),
+                encoding="utf-8",
+            )
+            assert_that(
+                reports.coverage_total(report, [root / "first.py"], root),
+                equal_to({"lines": 50.0, "branches": "нет данных"}),
+            )
+
+    def test_coverage_total_rejects_malformed_file_entries(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            report = root / "coverage.json"
+            report.write_text('{"files": []}', encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "Неверный формат отчёта покрытия"):
+                reports.coverage_total(report, [root / "first.py"], root)
+
     def test_mypy_counts_only_errors_for_selected_file(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)

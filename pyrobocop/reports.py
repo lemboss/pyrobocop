@@ -18,7 +18,7 @@ def percent(part, whole):
     return round(part * 100 / whole, 2) if whole else "нет данных"
 
 
-def coverage(report, path, root):
+def coverage_data(report):
     try:
         data = json.loads(report.read_text(encoding="utf-8"))
     except FileNotFoundError:
@@ -28,9 +28,21 @@ def coverage(report, path, root):
             f"Не удалось прочитать отчёт покрытия {report}: {error}"
         ) from error
     try:
+        return dict(data["files"].items())
+    except (AttributeError, KeyError, TypeError) as error:
+        raise ValueError(
+            f"Неверный формат отчёта покрытия {report}: {error}"
+        ) from error
+
+
+def coverage(report, path, root):
+    data = coverage_data(report)
+    if data == "нет данных":
+        return data
+    try:
         entries = [
             item["summary"]
-            for name, item in data["files"].items()
+            for name, item in data.items()
             if same(name, path, root, report)
         ]
         if not entries:
@@ -44,6 +56,41 @@ def coverage(report, path, root):
                 else "нет данных"
             ),
         }
+    except (KeyError, TypeError, ZeroDivisionError) as error:
+        raise ValueError(
+            f"Неверный формат отчёта покрытия {report}: {error}"
+        ) from error
+
+
+def coverage_total(report, paths, root):
+    data = coverage_data(report)
+    if data == "нет данных" or not paths:
+        return "нет данных"
+    try:
+        entries = [
+            next(
+                item["summary"]
+                for name, item in data.items()
+                if same(name, path, root, report)
+            )
+            for path in paths
+        ]
+        return {
+            "lines": percent(
+                sum(entry["covered_lines"] for entry in entries),
+                sum(entry["num_statements"] for entry in entries),
+            ),
+            "branches": (
+                percent(
+                    sum(entry["covered_branches"] for entry in entries),
+                    sum(entry["num_branches"] for entry in entries),
+                )
+                if all("num_branches" in entry for entry in entries)
+                else "нет данных"
+            ),
+        }
+    except StopIteration:
+        return "нет данных"
     except (KeyError, TypeError, ZeroDivisionError) as error:
         raise ValueError(
             f"Неверный формат отчёта покрытия {report}: {error}"
