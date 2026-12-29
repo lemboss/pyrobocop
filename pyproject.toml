@@ -30,6 +30,15 @@ tools = [
     "mypy==2.5.0",
     "pylint>=3,<5",
 ]
+analyzers = [
+    "wemake-python-styleguide>=1,<2",
+    "pyright>=1.1.400,<2",
+    "basedpyright>=1.30,<2",
+    "import-linter>=2,<3",
+    "tach>=0.25,<1",
+    "semgrep>=1.100,<2",
+    "bandit>=1.7,<2",
+]
 
 [project.scripts]
 pyrobocop = "pyrobocop.cli:main"

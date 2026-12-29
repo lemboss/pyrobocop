@@ -3,3 +3,7 @@ __pycache__/
 *.egg-info/
 build/
 dist/
+.venv/
+venv/
+quality-reports/
+.DS_Store

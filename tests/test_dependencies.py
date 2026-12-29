@@ -29,6 +29,16 @@ class TestDependencies(unittest.TestCase):
             equal_to({"coverage", "mutmut", "mypy", "ccloc", "pylint"}),
         )
 
+    def test_strict_analyzers_are_available_for_installation(self):
+        root = Path(__file__).resolve().parents[1]
+        with (root / "pyproject.toml").open("rb") as stream:
+            analyzers = tomllib.load(stream)["project"]["optional-dependencies"]["analyzers"]
+        assert_that(
+            {re.split(r"[<=>!~]", item, maxsplit=1)[0] for item in analyzers},
+            equal_to({"wemake-python-styleguide", "pyright", "basedpyright",
+                      "import-linter", "tach", "semgrep", "bandit"}),
+        )
+
     def test_default_checks_have_runtime_commands(self):
         root = Path(__file__).resolve().parents[1]
         with (root / "pyproject.toml").open("rb") as stream:
@@ -48,4 +58,4 @@ class TestDependencies(unittest.TestCase):
             .read_text(encoding="utf-8")
             .splitlines()
         )
-        assert_that(entries, equal_to(dependencies + [".[tools]"]))
+        assert_that(entries, equal_to(dependencies + [".[tools,analyzers]"]))

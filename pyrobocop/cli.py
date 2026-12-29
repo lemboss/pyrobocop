@@ -3,6 +3,7 @@
 import argparse
 import ast
 import tokenize
+from dataclasses import replace
 from pathlib import Path
 
 import vulture
@@ -11,13 +12,17 @@ from pyrobocop import (
     analysis,
     class_design,
     config,
+    diagnostics,
     external_tools,
     history,
+    metric_report,
     metrics,
     none_analysis,
     reports,
+    strict_analysis,
     type_metrics,
 )
+from pyrobocop.metric_report import MetricResult
 
 METRICS = {
     "function_lines": (
@@ -171,11 +176,6 @@ METRICS = {
         "Формат Ruff и число нарушений правил E/W в пределах PEP 8",
         "https://peps.python.org/pep-0008/ https://docs.astral.sh/ruff/formatter/",
     ),
-    "pylint": (
-        "Диагностика Pylint",
-        "Число и расположение сообщений Pylint",
-        "https://pylint.readthedocs.io/en/stable/user_guide/usage/output.html",
-    ),
     "imports": (
         "Импорты",
         "Синтаксические объявления import и from import, включая локальные",
@@ -187,6 +187,36 @@ METRICS = {
         "https://docs.python.org/3/library/ast.html#ast.FunctionDef",
     ),
 }
+
+
+ANALYZER_URLS = {
+    "ruff": "https://docs.astral.sh/ruff/rules/",
+    "flake8": "https://flake8.pycqa.org/en/latest/",
+    "wemake": "https://wemake-python-styleguide.readthedocs.io/",
+    "pylint": "https://pylint.readthedocs.io/",
+    "mypy": "https://mypy.readthedocs.io/en/stable/command_line.html",
+    "pyright": "https://github.com/microsoft/pyright",
+    "basedpyright": "https://docs.basedpyright.com/",
+    "import_linter": "https://import-linter.readthedocs.io/",
+    "tach": "https://docs.gauge.sh/",
+    "semgrep": "https://semgrep.dev/docs/",
+    "bandit": "https://bandit.readthedocs.io/",
+    "codeql": "https://codeql.github.com/docs/",
+    "debtmap": "https://iepathos.github.io/debtmap/",
+    "pythonic_extractor": "https://zenodo.org/records/16537513",
+}
+ANALYZERS = {
+    key: (f"Диагностика {key}", profile, ANALYZER_URLS[key])
+    for key, profile in strict_analysis.PROFILES.items()
+}
+CHECKS = {**METRICS, **ANALYZERS}
+
+
+def positive_int(value):
+    number = int(value)
+    if number <= 0:
+        raise argparse.ArgumentTypeError("Ожидается положительное число")
+    return number
 
 
 def parser():
@@ -202,7 +232,7 @@ def parser():
     command.add_argument(
         "--all",
         action="store_true",
-        help="Показать все доступные метрики и перечни",
+        help="Запустить все метрики, перечни и строгие анализаторы",
     )
     command.add_argument(
         "-v",
@@ -219,11 +249,31 @@ def parser():
     command.add_argument(
         "--mutation-report", type=Path, help="Готовый JSON-отчёт mutmut"
     )
-    for key in METRICS:
+    command.add_argument(
+        "--analyzers", action="store_true",
+        help="Запустить все строгие статические анализаторы",
+    )
+    command.add_argument(
+        "--report-dir", type=Path,
+        help="Сохранить метрики JSON и диагностику JSON, SARIF, CSV, HTML",
+    )
+    command.add_argument(
+        "--analyzer-timeout", type=positive_int, default=600, metavar="SECONDS",
+        help="Тайм-аут каждой команды строгого анализа (600 с)",
+    )
+    command.add_argument(
+        "--semgrep-config", action="append", default=[], metavar="PATH_OR_REGISTRY",
+        help="Локальные правила Semgrep или явно выбранный Registry pack; повторяемый",
+    )
+    command.add_argument(
+        "--codeql-suite", action="append", default=[], metavar="SUITE",
+        help="Локальная query suite / pack CodeQL; повторяемый",
+    )
+    for key in CHECKS:
         command.add_argument(
             "--" + key.replace("_", "-"),
             action="store_true",
-            help=METRICS[key][0],
+            help=CHECKS[key][0],
         )
     for key in config.DEFAULTS:
         command.add_argument(
@@ -235,26 +285,19 @@ def parser():
 
 
 def selection(options):
-    chosen = [key for key in METRICS if getattr(options, key)]
-    optional = ("style", "pylint")
-    return (
-        [key for key in METRICS if key not in optional or key in chosen]
-        if options.all
-        else chosen
-        or [
-            key
-            for key in METRICS
-            if key not in ("imports", "symbols", *optional)
-        ]
-    )
-
-
-def warning(value, limit, lower=False):
-    return value < limit if lower else value > limit
+    if options.all:
+        return list(CHECKS)
+    chosen = [
+        key for key in CHECKS
+        if getattr(options, key) or (options.analyzers and key in ANALYZERS)
+    ]
+    return chosen or [
+        key for key in METRICS if key not in ("imports", "symbols", "style")
+    ]
 
 
 def name(path, root):
-    return path.name if root.is_file() else str(path.relative_to(root))
+    return path.name if root.is_file() else path.relative_to(root).as_posix()
 
 
 def functions(source, tree, key, limit):
@@ -266,39 +309,37 @@ def functions(source, tree, key, limit):
         },
         "cognitive": lambda: metrics.complexities(source),
     }[key]()
-    lines = []
-    warnings = 0
-    for node in nodes:
-        value = values[node.lineno]
-        marked = warning(value, limit)
-        warnings += marked
-        lines.append(
-            f"  {key} {node.name}:{node.lineno} = {value} "
-            f"(порог {limit}){' ПРЕДУПРЕЖДЕНИЕ' if marked else ''}"
-        )
-    return lines or [f"  {key}: нет функций"], warnings
+    return node_thresholds(key, nodes, values, limit, "нет функций")
 
 
 def classes(tree, limit):
+    nodes = metrics.classes(tree)
+    values = {node.lineno: metrics.class_methods(node) for node in nodes}
+    return node_thresholds("class_methods", nodes, values, limit, "нет классов")
+
+
+def node_thresholds(key, nodes, values, limit, empty):
     lines = []
-    warnings = 0
-    for node in metrics.classes(tree):
-        value = metrics.class_methods(node)
-        marked = warning(value, limit)
-        warnings += marked
+    measurements = []
+    findings = []
+    for node in nodes:
+        value = values[node.lineno]
+        violations = metric_report.threshold(key, value, limit, name=node.name, line=node.lineno)
+        findings.extend(violations)
+        measurements.append({"name": node.name, "line": node.lineno, "value": value})
         lines.append(
-            f"  class_methods {node.name}:{node.lineno} = {value} "
-            f"(порог {limit}){' ПРЕДУПРЕЖДЕНИЕ' if marked else ''}"
+            f"  {key} {node.name}:{node.lineno} = {value} "
+            f"(порог {limit}){' ПРЕДУПРЕЖДЕНИЕ' if violations else ''}"
         )
-    return lines or ["  class_methods: нет классов"], warnings
+    return MetricResult(lines or [f"  {key}: {empty}"], measurements, findings)
 
 
 def literals(found, limit):
-    marked = warning(len(found), limit)
+    violations = metric_report.threshold("none_count", len(found), limit)
     lines = [
         (
             f"  none_count = {len(found)} (порог {limit})"
-            f"{' ПРЕДУПРЕЖДЕНИЕ' if marked else ''}"
+            f"{' ПРЕДУПРЕЖДЕНИЕ' if violations else ''}"
         )
     ]
     for item in found:
@@ -308,84 +349,87 @@ def literals(found, limit):
             f"объект {item['object']} -> {item['reason']}"
         )
         lines.append(f"    -> {item['source'].strip()}")
-    return lines, int(marked)
+    return MetricResult(lines, {"count": len(found), "occurrences": found}, violations)
 
 
 def depth(path, limit):
     value = metrics.annotation_depth(path)
-    marked = warning(value, limit)
-    return [
+    violations = metric_report.threshold("annotation_depth", value, limit)
+    return MetricResult([
         (
             f"  annotation_depth = {value} (порог {limit})"
-            f"{' ПРЕДУПРЕЖДЕНИЕ' if marked else ''}"
+            f"{' ПРЕДУПРЕЖДЕНИЕ' if violations else ''}"
         )
-    ], int(marked)
+    ], value, violations)
 
 
 def volume(tree):
     value = metrics.halstead(tree)
-    return [
+    return MetricResult([
         (
             f"  halstead: n1={value['unique_operators']} "
             f"n2={value['unique_operands']} N1={value['operators']} "
             f"N2={value['operands']} V={value['volume']:.2f}"
         )
-    ], 0
+    ], value)
 
 
 def index(source, tree, limit):
     value = metrics.maintainability(source, tree)
-    marked = warning(value, limit, lower=True)
-    return [
+    violations = metric_report.threshold("maintainability", value, limit, lower=True)
+    return MetricResult([
         (
             f"  maintainability = {value:.2f} (минимум {limit:g})"
-            f"{' ПРЕДУПРЕЖДЕНИЕ' if marked else ''}"
+            f"{' ПРЕДУПРЕЖДЕНИЕ' if violations else ''}"
         )
-    ], int(marked)
+    ], value, violations)
 
 
 def imports(source):
     entries = analysis.imports(source)
-    return [
+    return MetricResult([
         f"  import {entry['module']}:{entry['line']} -> {entry['name']}"
         for entry in entries
-    ] or ["  imports: нет импортов"], 0
+    ] or ["  imports: нет импортов"], entries)
 
 
 def symbols(source):
     entries = analysis.symbols(source)
-    return [
+    return MetricResult([
         f"  symbol {entry['name']}:{entry['line']} {entry['kind']} "
         f"вход=({entry['inputs']}) выход={entry['output']}"
         for entry in entries
-    ] or ["  symbols: нет глобальных имён"], 0
+    ] or ["  symbols: нет глобальных имён"], entries)
 
 
 def unused(path, root, found, limit):
-    marked = warning(len(found), limit)
+    violations = metric_report.threshold("dead_code", len(found), limit)
+    measurements = []
     lines = [
         (
             f"  dead_code = {len(found)} (порог {limit})"
-            f"{' ПРЕДУПРЕЖДЕНИЕ' if marked else ''}"
+            f"{' ПРЕДУПРЕЖДЕНИЕ' if violations else ''}"
         )
     ]
     for item in found:
+        measurements.append({"line": item.first_lineno, "message": item.message,
+                             "confidence": item.confidence})
         lines.append(
             f"  {name(path, root)}:{item.first_lineno}:1 -> {item.message} "
             f"({item.confidence}% уверенности)"
         )
-    return lines, int(marked)
+    return MetricResult(lines, {"count": len(found), "candidates": measurements}, violations)
 
 
 def coverage(path, root, report):
     if report is None:
-        return ["  coverage = нет данных"], 0
+        return MetricResult(["  coverage = нет данных"], None)
     value = reports.coverage(
         report, path, root if root.is_dir() else root.parent
     )
     if value == "нет данных":
-        return ["  coverage = нет данных"], 0
-    return [coverage_text("  coverage", value)], 0
+        return MetricResult(["  coverage = нет данных"], None)
+    return MetricResult([coverage_text("  coverage", value)], metric_report.optional_values(value))
 
 
 def coverage_text(label, value):
@@ -404,13 +448,14 @@ def coverage_text(label, value):
 
 def typing(path, root, report):
     if report is None:
-        return ["  type_errors = нет данных"], 0
+        return MetricResult(["  type_errors = нет данных"], None)
     value = reports.types(report, path, root if root.is_dir() else root.parent)
-    return [f"  type_errors = {value}"], 0
+    return MetricResult([f"  type_errors = {value}"], metric_report.available(value))
 
 
 def design(tree, key, path, root, ancestry):
     lines = []
+    measurements = []
     for node in metrics.classes(tree):
         value = (
             class_design.cohesion(node)
@@ -421,7 +466,10 @@ def design(tree, key, path, root, ancestry):
         )
         note = " (частично)" if value.get("partial", False) else ""
         lines.append(f"  {key} {node.name}:{node.lineno} = {value[key]}{note}")
-    return lines or [f"  {key}: нет классов"], 0
+        measurements.append({"name": node.name, "line": node.lineno,
+                             "value": metric_report.available(value[key]),
+                             "partial": value.get("partial", False)})
+    return MetricResult(lines or [f"  {key}: нет классов"], measurements)
 
 
 def annotations(tree, key):
@@ -434,34 +482,35 @@ def annotations(tree, key):
         }[key]
     ]
     if key == "any_count":
-        return [f"  any_count = {value} (неявных {values['implicit_any']})"], 0
-    return [
+        return MetricResult([f"  any_count = {value} (неявных {values['implicit_any']})"],
+                            {"count": value, "implicit_any": values["implicit_any"]})
+    return MetricResult([
         f"  {key} = {value:.2f}%"
         if value != "нет данных"
         else f"  {key} = нет данных"
-    ], 0
+    ], metric_report.available(value))
 
 
 def volatility(path):
     value = history.volatility(path)
     if value == "нет данных":
-        return ["  volatility = нет данных"], 0
+        return MetricResult(["  volatility = нет данных"], None)
     months = ", ".join(
         f"{month}:{count}" for month, count in value["months"].items()
     )
-    return [
+    return MetricResult([
         (
             f"  volatility = коммитов {value['commits']}, "
             f"изменённых строк {value['changed_lines']}, "
             f"период {value['first']}..{value['last']}, месяцы {months}"
         )
-    ], 0
+    ], value)
 
 
 def clones(path, key, found):
     value = found.get(path, "нет данных")
     if value == "нет данных":
-        return [f"  {key} = нет данных"], 0
+        return MetricResult([f"  {key} = нет данных"], None)
     name = {
         "exact_clones": "exact",
         "parametrized_clones": "renamed",
@@ -469,12 +518,13 @@ def clones(path, key, found):
         "structural_clones": "ast",
     }[key]
     if value[name] == "нет данных":
-        return [f"  {key} = нет данных"], 0
-    return [f"  {key} = {value[name]:.2f}%"], 0
+        return MetricResult([f"  {key} = нет данных"], None)
+    return MetricResult([f"  {key} = {value[name]:.2f}%"], value[name])
 
 
 def comments(path, found):
-    return [f"  dead_comments = {found.get(path, 'нет данных')}"], 0
+    value = found.get(path, "нет данных")
+    return MetricResult([f"  dead_comments = {value}"], metric_report.available(value))
 
 
 def style(path, found):
@@ -485,23 +535,19 @@ def style(path, found):
             f"pep8={len(value['violations'])}"
         )
     ]
+    findings = []
+    if not value["formatted"]:
+        findings.append(diagnostics.Finding("style.format", "warning", "Требуется форматирование Ruff"))
     for item in value["violations"]:
         lines.append(
             f"  {item['location']['row']}:{item['location']['column']} "
             f"{item['code']} {item['message']}"
         )
-    return lines, int(not value["formatted"]) + len(value["violations"])
-
-
-def pylint(path, found):
-    items = found[path]
-    lines = [f"  pylint = {len(items)}"]
-    for item in items:
-        lines.append(
-            f"  {item['line']}:{item['column'] + 1} "
-            f"{item['message-id']} {item['message']}"
-        )
-    return lines, len(items)
+        findings.append(diagnostics.Finding(
+            f"style.{item['code']}", "warning", item["message"],
+            line=item["location"]["row"], column=item["location"]["column"],
+        ))
+    return MetricResult(lines, value, findings)
 
 
 def report(
@@ -516,7 +562,6 @@ def report(
     copied,
     commented,
     styled,
-    linted,
 ):
     calculate = {
         "function_lines": lambda: functions(
@@ -568,19 +613,10 @@ def report(
         "structural_clones": lambda: clones(path, "structural_clones", copied),
         "dead_comments": lambda: comments(path, commented),
         "style": lambda: style(path, styled),
-        "pylint": lambda: pylint(path, linted),
         "imports": lambda: imports(source),
         "symbols": lambda: symbols(source),
     }
-    lines = []
-    warnings = 0
-    for key in chosen:
-        if key == "mutation_coverage":
-            continue
-        entries, count = calculate[key]()
-        lines.extend(entries)
-        warnings += count
-    return lines, warnings
+    return {key: calculate[key]() for key in chosen if key != "mutation_coverage"}
 
 
 def read(path):
@@ -601,7 +637,7 @@ def candidates(paths):
 def describe(chosen):
     print("Описание метрик:")
     for key in chosen:
-        label, description, source = METRICS[key]
+        label, description, source = CHECKS[key]
         print(f"  {key} — {label}: {description}\n    {source}")
 
 
@@ -635,7 +671,8 @@ def main(arguments=None):
 
 
 def execute(paths, options):
-    chosen = selection(options)
+    selected = selection(options)
+    chosen = [key for key in selected if key in METRICS]
     sources = {}
     failures = {}
     for path in paths:
@@ -671,7 +708,6 @@ def execute(paths, options):
         else {}
     )
     styled = external_tools.style(list(sources)) if "style" in chosen else {}
-    linted = external_tools.pylint(list(sources)) if "pylint" in chosen else {}
     ancestry = (
         class_design.inheritance(
             {
@@ -682,15 +718,23 @@ def execute(paths, options):
         if any(key in chosen for key in ("dit", "noc"))
         else {}
     )
+    metric_files = []
+    metric_findings = []
+    project_values = {}
     warnings = 0
     for path in paths:
-        print(name(path, options.path))
+        filename = name(path, options.path)
+        print(filename)
         if path in failures:
             error = failures[path]
-            print(f"  ОШИБКА {type(error).__name__}: {error}")
+            detail = f"{type(error).__name__}: {error}"
+            print(f"  ОШИБКА {detail}")
+            if options.report_dir:
+                metric_files.append({"file": filename, "status": "error",
+                                     "detail": detail, "metrics": {}})
             continue
         source, tree = sources[path]
-        lines, count = report(
+        results = report(
             path,
             options.path,
             source,
@@ -702,11 +746,20 @@ def execute(paths, options):
             copied,
             commented,
             styled,
-            linted,
         )
+        lines = [line for result in results.values() for line in result.lines]
         if lines:
             print("\n".join(lines))
-        warnings += count
+        warnings += sum(len(result.findings) for result in results.values())
+        if options.report_dir:
+            metric_files.append({
+                "file": filename, "status": "ok",
+                "metrics": {key: result.value for key, result in results.items()},
+            })
+            metric_findings.extend(
+                replace(item, file=filename)
+                for result in results.values() for item in result.findings
+            )
     if "coverage" in chosen:
         value = (
             reports.coverage_total(
@@ -722,6 +775,7 @@ def execute(paths, options):
             if value == "нет данных"
             else coverage_text("coverage_total", value)
         )
+        project_values["coverage_total"] = metric_report.optional_values(value)
     if "mutation_coverage" in chosen:
         value = (
             reports.mutations(options.mutation_report)
@@ -730,6 +784,7 @@ def execute(paths, options):
         )
         if value == "нет данных":
             print("mutation_coverage = нет данных")
+            project_values["mutation_coverage"] = None
         else:
             coverage = (
                 f"{value['coverage']:.2f}%"
@@ -741,10 +796,53 @@ def execute(paths, options):
                 f"(убито {value['killed']}, выжило {value['survived']}, "
                 f"без тестов {value['no_tests']})"
             )
+            project_values["mutation_coverage"] = metric_report.optional_values(value)
+    analyzer_reports = []
+    perfumes = 0
+    observations = 0
+    for key in selected:
+        if key not in ANALYZERS:
+            continue
+        result = strict_analysis.analyze(key, list(sources), options.path, options)
+        analyzer_reports.append(result)
+        diagnostics.render(result)
+        summary = result.summary()
+        warnings += summary["warning_count"]
+        perfumes += summary["perfume_count"]
+        observations += summary["observation_count"]
+    incomplete = sum(
+        item.status in strict_analysis.INCOMPLETE for item in analyzer_reports
+    )
+    if options.report_dir:
+        try:
+            all_reports = list(analyzer_reports)
+            if chosen or failures:
+                details = "\n".join(
+                    f"{item['file']}: {item['detail']}"
+                    for item in metric_files if item["status"] == "error"
+                )
+                all_reports.insert(0, diagnostics.Report(
+                    "pyrobocop", "error" if failures else "ok",
+                    ", ".join(chosen) or "чтение исходников", metric_findings, details,
+                ))
+            diagnostics.save(all_reports, options.report_dir)
+            if chosen:
+                diagnostics.dump(options.report_dir / "metrics.json", {
+                    "selected": chosen,
+                    "thresholds": {key: getattr(options, key) for key in config.DEFAULTS},
+                    "files": metric_files,
+                    "project": project_values,
+                })
+        except OSError as error:
+            print(f"ОШИБКА сохранения отчётов: {error}")
+            incomplete += 1
+    if analyzer_reports:
+        print(f"Неполных проверок анализаторов: {incomplete}")
+        print(f"Code Perfumes: {perfumes}; наблюдений: {observations}")
     print(
         f"Итог: файлов {len(paths)}, предупреждений {warnings}, "
-        f"ошибок {len(failures)}"
+        f"ошибок {len(failures) + incomplete}"
     )
     if options.verbose:
-        describe(chosen)
-    return 2 if failures else 0
+        describe(selected)
+    return 2 if failures or incomplete else 0

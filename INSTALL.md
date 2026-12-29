@@ -19,7 +19,18 @@ py -3 -m venv .venv
 .\.venv\Scripts\python.exe -m pyrobocop --help
 ```
 
-Файл `requirements.txt` устанавливает Pyrobocop из текущего каталога, закреплённые версии его прямых зависимостей и набор `tools`: ccloc для подсчёта строк, coverage.py, mutmut и mypy для создания внешних отчётов, Pylint для проверки по флагу `--pylint`. jscpd и Ruff нужны для обычного анализа и входят в прямые зависимости. Установка `python -m pip install .` включает действующие показатели и проверку стиля `--style`; для Pylint дополнительно установите `python -m pip install '.[tools]'`. Оба способа не требуют режима редактирования и работают с pip 21.2.3.
+Файл `requirements.txt` устанавливает Pyrobocop, закреплённые runtime-зависимости и наборы `tools` (ccloc, coverage.py, mutmut, mypy, Pylint) и `analyzers` (Wemake, Pyright, Basedpyright, Import Linter, Tach, Semgrep, Bandit). Для установки только обычных метрик и Ruff используйте `python -m pip install .`; для полного набора без установки из requirements — `python -m pip install '.[tools,analyzers]'`.
+
+Pyright может требовать Node.js либо подготовленный CLI. Semgrep и Tach зависят от доступности совместимых сборок на вашей платформе. CodeQL CLI и Python query packs устанавливаются отдельно из [официального bundle](https://docs.github.com/en/code-security/concepts/code-scanning/codeql/codeql-cli) при наличии права на использование. Проверьте `codeql version`. Для Semgrep необходимы локальные или явно выбранные правила; для Tach и Import Linter — архитектурная конфигурация анализируемого проекта. Подробнее — [строгие анализаторы](README.md#строгие-статические-анализаторы).
+
+Debtmap устанавливается отдельно: установите [официальный CLI](https://github.com/iepathos/debtmap) с поддержкой Unified JSON 4.0, например через Rust/Cargo:
+
+```bash
+cargo install debtmap
+debtmap --version
+```
+
+Убедитесь, что `debtmap` доступен в PATH. Pyrobocop не загружает его автоматически. `--pythonic-extractor` — встроенная локальная реализация каталога идиом на AST; дополнительных пакетов не требует.
 
 ## Запуск
 
@@ -27,7 +38,7 @@ py -3 -m venv .venv
 
 ```bash
 pyrobocop путь/к/проекту
-pyrobocop путь/к/проекту --all -v
+pyrobocop путь/к/проекту --all -v --report-dir quality-reports
 ```
 
 В Windows PowerShell без активации окружения:
