@@ -174,9 +174,21 @@ def sarif(data, root):
     return result
 
 
-def render(report):
+def finding_label(item):
+    category = item.properties.get("category")
+    if category == "policy_excluded":
+        return "Исключено политикой"
+    if category == "contested_perfume":
+        return "Спорный Code Perfume"
+    if item.is_perfume:
+        return "Code Perfume"
+    return item.kind if item.kind != "fail" else item.severity
+
+
+def render(report, *, details=True, original=False):
     count = len(report.findings) if report.findings or report.status == "ok" else "нет данных"
-    print(f"\n{report.tool} = {count} [{report.status}]")
+    suffix = " (исходный отчёт)" if original else ""
+    print(f"\n{report.tool} = {count} [{report.status}]{suffix}")
     print(f"  Профиль: {report.profile}")
     if report.detail:
         print(f"  {report.detail}")
@@ -192,13 +204,23 @@ def render(report):
         print("  Серьёзность: " + ", ".join(
             f"{level}={count}" for level, count in summary["by_severity"].items()
         ))
+    if not details:
+        return
     for item in report.findings:
         location = f"{item.file}:{item.line}:{item.column} " if item.file else ""
-        label = "perfume" if item.is_perfume else item.kind if item.kind != "fail" else item.severity
-        print(f"  {location}[{label}] {item.rule} {item.message}")
+        label = finding_label(item)
+        sources = ", ".join(item.properties.get("sources", []))
+        origin = f" ({sources})" if sources else ""
+        print(f"  {location}[{label}] {item.rule} {item.message}{origin}")
+        if item.properties.get("conflictReason"):
+            print(f"    {item.properties['conflictReason']}")
 
 
-def save(reports, directory):
+def save(reports, directory, *, resolved=None):
+    reports = list(reports)
+    if resolved is None:
+        from pyrobocop.reconciliation import resolve
+        resolved = resolve(reports)
     directory.mkdir(parents=True, exist_ok=True)
     for report in reports:
         dump(directory / f"{report.tool}.json", report.document())
@@ -211,7 +233,10 @@ def save(reports, directory):
     dump(directory / "summary.json", [report.summary() for report in reports])
     dump(directory / "report.sarif", sarif_export.document(reports))
     save_csv(reports, directory / "findings.csv")
-    save_html(reports, directory / "report.html")
+    dump(directory / "unified.json", resolved.document())
+    dump(directory / "unified.sarif", sarif_export.document([resolved.report]))
+    save_csv([resolved.report], directory / "unified.csv", unified=True)
+    save_html(reports, directory / "report.html", resolved)
 
 
 def csv_cell(value):
@@ -221,51 +246,92 @@ def csv_cell(value):
     return value
 
 
-def save_csv(reports, path):
+def save_csv(reports, path, *, unified=False):
     with path.open("w", encoding="utf-8-sig", newline="") as stream:
         writer = csv.writer(stream)
-        writer.writerow(["tool", "status", "rule", "severity", "file", "line", "column", "message",
-                         "kind", "category"])
+        header = ["tool", "status", "rule", "severity", "file", "line", "column", "message",
+                  "kind", "category"]
+        if unified:
+            header += ["sources", "evidence", "conflict_reason", "conflicting_evidence"]
+        writer.writerow(header)
         for report in reports:
             for item in report.findings:
-                writer.writerow(map(csv_cell, (
+                cells = [
                     report.tool, report.status, item.rule, item.severity,
                     item.file, item.line, item.column, item.message,
                     item.kind, item.properties.get("category", ""),
-                )))
+                ]
+                if unified:
+                    cells += [
+                        ", ".join(item.properties.get("sources", [])),
+                        json.dumps(item.properties.get("evidence", []), ensure_ascii=False),
+                        item.properties.get("conflictReason", ""),
+                        json.dumps(item.properties.get("conflictingEvidence", []), ensure_ascii=False),
+                    ]
+                writer.writerow(map(csv_cell, cells))
 
 
-def html_section(report):
+def html_evidence(item):
+    data = item.properties
+    sources = ", ".join(data.get("sources", []))
+    lines = []
+    for member in [*data.get("evidence", []), *data.get("conflictingEvidence", [])]:
+        description = (
+            f"{member['tool']} · {member['rule']} · {member['severity']} · "
+            f"{member['file']}:{member['line']}:{member['column']} — {member['message']}"
+        )
+        lines.append(f"<li>{html.escape(description)}</li>")
+    reason = html.escape(data.get("conflictReason", ""))
+    disagreement = "<p>Анализаторы дали разные значения сложности.</p>" if data.get("measurementDisagreement") else ""
+    return (f'<td><details class="evidence"><summary>{html.escape(sources)}</summary>'
+            f"<p>{reason}</p>{disagreement}<ul>{''.join(lines)}</ul></details></td>")
+
+
+def html_section(report, *, unified=False):
     escape = html.escape
     summary = report.summary()
     counts = ", ".join(f"{key}: {value}" for key, value in summary["by_rule"].items())
     rows = []
     for item in report.findings:
-        label = "Code Perfume" if item.is_perfume else item.kind if item.kind != "fail" else item.severity
+        contested = item.properties.get("category") == "contested_perfume"
+        excluded = item.properties.get("category") == "policy_excluded"
+        label = finding_label(item)
         cells = (item.file, f"{item.line}:{item.column}" if item.line else "—",
                  item.rule, label, item.message)
-        css = ' class="perfume"' if item.is_perfume else ""
-        rows.append(f"<tr{css}>" + "".join(f"<td>{escape(str(cell))}</td>" for cell in cells) + "</tr>")
+        css = ' class="contested"' if contested or excluded else ' class="perfume"' if item.is_perfume else ""
+        evidence = html_evidence(item) if unified else ""
+        rows.append(f"<tr{css}>" + "".join(f"<td>{escape(str(cell))}</td>" for cell in cells) + evidence + "</tr>")
+    extra_header = "<th>Источники и обоснование</th>" if unified else ""
+    name = "Единый отчёт" if unified else report.tool
+    opened = " open" if unified else ""
+    contested_count = sum(f.properties.get("category") == "contested_perfume" for f in report.findings)
+    excluded_count = sum(f.properties.get("category") == "policy_excluded" for f in report.findings)
+    observations = summary["observation_count"] - contested_count - excluded_count
+    conflict_label = f" · {contested_count} спорных · {excluded_count} исключённых" if unified else ""
     return (
-        f"<details open><summary>{escape(report.tool)} — {escape(report.status)}"
+        f"<details{opened}><summary>{escape(name)} — {escape(report.status)}"
         f" · {summary['warning_count']} замечаний"
         f" · {summary['perfume_count']} Code Perfumes"
-        f" · {summary['observation_count']} наблюдений</summary>"
+        f" · {observations} наблюдений{conflict_label}</summary>"
         f"<p>{escape(report.profile)}</p><p>{escape(counts)}</p>"
         f"<pre>{escape(report.detail)}</pre>"
         "<div class=table><table><thead><tr><th>Файл</th><th>Позиция</th>"
-        "<th>Правило</th><th>Уровень</th><th>Сообщение</th></tr></thead>"
+        f"<th>Правило</th><th>Уровень</th><th>Сообщение</th>{extra_header}</tr></thead>"
         f"<tbody>{''.join(rows)}</tbody></table></div></details>"
     )
 
 
-def save_html(reports, path):
-    summaries = [report.summary() for report in reports]
-    count = sum(summary["warning_count"] for summary in summaries)
-    perfumes = sum(summary["perfume_count"] for summary in summaries)
-    observations = sum(summary["observation_count"] for summary in summaries)
-    incomplete = sum(report.status in {"error", "not_configured", "unavailable"} for report in reports)
+def save_html(reports, path, resolved):
+    summary = resolved.summary()
     sections = "".join(html_section(report) for report in reports)
+    decisions = "".join(
+        f"<li>{html.escape(item['tool'])}: {html.escape(', '.join(item['keep']))}"
+        f" — {html.escape(item['reason'])} "
+        f"(исключены: {html.escape(', '.join(item['exclude']) or 'нет')}; "
+        f"контекстные исключения: {html.escape(', '.join(item.get('conditional_exclude', [])) or 'нет')})</li>"
+        for item in resolved.policy["decisions"]
+    )
+    limits = html.escape(", ".join(f"{key}={value}" for key, value in resolved.policy["thresholds"].items()))
     path.write_text(
         '<!doctype html><html lang="ru"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width, initial-scale=1">'
@@ -278,10 +344,18 @@ def save_html(reports, path):
         'th,td{padding:10px;border-bottom:1px solid #dfe3e9;vertical-align:top;'
         'overflow-wrap:anywhere}th{background:#edf1f5}.table{overflow-x:auto}'
         'td:nth-child(3){font-family:monospace}.perfume{background:#e8f5e9;color:#176435}'
+        '.contested{background:#fff3dc;color:#804b00}.evidence{padding:4px;margin:0}'
+        '.evidence summary{font-size:14px}.evidence ul{padding-left:16px}'
         '</style></head><body>'
         f'<h1>Pyrobocop — статический анализ</h1><p>Анализаторов: {len(reports)}. '
-        f'Замечаний: {count}. Code Perfumes: {perfumes}. Наблюдений: {observations}. '
-        f'Неполных проверок: {incomplete}.</p>'
+        f'Уникальных замечаний: {summary["warning_count"]}. '
+        f'Исходных: {summary["raw_warning_count"]}; повторов: {summary["duplicate_warning_count"]}; '
+        f'исключено политикой: {summary["excluded_warning_count"]}. '
+        f'Code Perfumes: {summary["perfume_count"]}; спорных: {summary["contested_perfume_count"]}. '
+        f'Наблюдений: {summary["observation_count"]}. Расхождений сложности: {summary["measurement_disagreement_count"]}. '
+        f'Неполных проверок: {summary["incomplete_count"]}.</p>'
+        f'<details><summary>Политика strict-compatible</summary><p>{limits}</p><ul>{decisions}</ul></details>'
+        f'{html_section(resolved.report, unified=True)}<h2>Исходные отчёты</h2>'
         f'{sections}</body></html>', encoding="utf-8",
     )
 

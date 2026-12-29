@@ -9,9 +9,11 @@ def find(source, tree, path, root):
     module = ".".join(parts[:-1] if parts[-1] == "__init__" and len(parts) > 1 else parts)
     lines = source.split("\n")
     found = []
+    exemptions = intentional_none(tree)
     for node, name, category, reason in occurrences(tree, module):
         line = lines[node.lineno - 1].removesuffix("\r")
         column = len(line.encode()[:node.col_offset].decode()) + 1
+        exemption = exemptions.get(id(node), "")
         found.append({
             "path": relative.as_posix(),
             "line": node.lineno,
@@ -20,9 +22,61 @@ def find(source, tree, path, root):
             "object": name,
             "category": category,
             "reason": reason,
+            "is_risk": not exemption,
+            "exemption": exemption,
             "source": line,
         })
     return sorted(found, key=lambda item: (item["line"], item["column"]))
+
+
+def declared_void(node):
+    return isinstance(node, ast.Constant) and (
+        node.value is None or node.value == "None"
+    )
+
+
+def intentional_none(tree):
+    """Аннотации, проверки is None и намеренные void-возвраты — наблюдения."""
+    exemptions = {}
+
+    def visit(node, void=False):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            void = declared_void(node.returns)
+            if void:
+                exemptions[id(node)] = "declared_void"
+        elif isinstance(node, (ast.ClassDef, ast.Lambda)):
+            void = False
+
+        annotations = []
+        if isinstance(node, (ast.arg, ast.AnnAssign)):
+            annotations.append(node.annotation)
+        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            annotations.append(node.returns)
+        for annotation in annotations:
+            if annotation is not None:
+                for part in ast.walk(annotation):
+                    if isinstance(part, ast.Constant) and part.value is None:
+                        exemptions[id(part)] = "type_annotation"
+
+        if isinstance(node, ast.Return) and void:
+            if node.value is None:
+                exemptions[id(node)] = "declared_void"
+            elif isinstance(node.value, ast.Constant) and node.value.value is None:
+                exemptions[id(node.value)] = "declared_void"
+
+        if isinstance(node, ast.Compare):
+            operands = [node.left, *node.comparators]
+            for left, op, right in zip(operands, node.ops, operands[1:]):
+                if isinstance(op, (ast.Is, ast.IsNot)):
+                    for part in (left, right):
+                        if isinstance(part, ast.Constant) and part.value is None:
+                            exemptions[id(part)] = "identity_check"
+
+        for child in ast.iter_child_nodes(node):
+            visit(child, void)
+
+    visit(tree)
+    return exemptions
 
 
 def occurrences(node, name):

@@ -11,12 +11,12 @@ import tempfile
 from importlib import metadata
 from pathlib import Path
 
-from pyrobocop import debtmap, diagnostics, pythonic_extractor
+from pyrobocop import debtmap, diagnostics, policy, pythonic_extractor
 from pyrobocop.external_tools import binary
 
 PROFILES = {
-    "ruff": "ALL + preview, без noqa и исправлений",
-    "flake8": "E,F,W,C90,TAE,R; без ignore/noqa",
+    "ruff": "ALL + preview, strict-compatible, без noqa и исправлений",
+    "flake8": "E,F,W,C90,TAE,R; без noqa, strict-compatible (исключён W503)",
     "wemake": "все WPS-правила установленного плагина",
     "pylint": "все встроенные правила и доступные штатные расширения (--enable=all)",
     "mypy": "strict + дополнительные проверки Any и опциональные error codes",
@@ -109,6 +109,7 @@ def pylint_args(work):
     rcfile.write_text("[MAIN]\n", encoding="utf-8")
     args = [
         f"--rcfile={rcfile}", "--output-format=json", "--reports=n",
+        f"--max-line-length={policy.LINE_LENGTH}",
         "--score=n", "--persistent=n",
     ]
     extensions = pylint_extensions()
@@ -118,14 +119,23 @@ def pylint_args(work):
 
 
 def lint(tool, paths, root, work, options):
+    limits = policy.thresholds(options)
+    complexity = limits["max_cyclomatic"]
+    annotation = limits["max_annotation_depth"]
+    length = limits["max_line_length"]
     args = {
         "ruff": ["check", "--isolated", "--no-cache", "--select", "ALL",
-                 "--preview", "--ignore-noqa", "--output-format", "json"],
-        "flake8": ["--isolated", "--select=E,F,W,C90,TAE,R", "--ignore=",
-                   "--max-complexity=10", "--radon-max-cc=10",
-                   "--max-annotations-complexity=2", "--disable-noqa", "--jobs=1"],
+                 "--preview", "--ignore-noqa", "--ignore", ",".join(policy.RUFF_IGNORE),
+                 "--line-length", str(length), "--config",
+                 f"lint.mccabe.max-complexity = {complexity}", "--output-format", "json"],
+        "flake8": ["--isolated", "--select=E,F,W,C90,TAE,R",
+                   "--ignore=" + ",".join(policy.FLAKE8_IGNORE),
+                   f"--max-line-length={length}", f"--max-complexity={complexity}",
+                   f"--radon-max-cc={complexity}", f"--max-annotations-complexity={annotation}",
+                   "--disable-noqa", "--jobs=1"],
         "wemake": ["--isolated", "--select=WPS", "--ignore=",
-                   "--require-plugins=wemake-python-styleguide", "--disable-noqa", "--jobs=1"],
+                   "--require-plugins=wemake-python-styleguide", f"--max-line-length={length}",
+                   "--disable-noqa", "--jobs=1"],
         "bandit": ["-f", "json", "--ignore-nosec", "--severity-level=all", "--confidence-level=all"],
     }
     if tool == "pylint":

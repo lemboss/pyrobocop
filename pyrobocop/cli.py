@@ -18,6 +18,7 @@ from pyrobocop import (
     metric_report,
     metrics,
     none_analysis,
+    reconciliation,
     reports,
     strict_analysis,
     type_metrics,
@@ -335,21 +336,23 @@ def node_thresholds(key, nodes, values, limit, empty):
 
 
 def literals(found, limit):
-    violations = metric_report.threshold("none_count", len(found), limit)
+    count = sum(item.get("is_risk", True) for item in found)
+    violations = metric_report.threshold("none_count", count, limit)
     lines = [
         (
-            f"  none_count = {len(found)} (порог {limit})"
+            f"  none_count = {count} (порог {limit})"
             f"{' ПРЕДУПРЕЖДЕНИЕ' if violations else ''}"
         )
     ]
     for item in found:
+        classification = "" if item.get("is_risk", True) else " [наблюдение]"
         lines.append(
             f"  {item['path']}:{item['line']}:{item['column']} -> "
             f"модуль {item['module']} -> "
-            f"объект {item['object']} -> {item['reason']}"
+            f"объект {item['object']} -> {item['reason']}{classification}"
         )
         lines.append(f"    -> {item['source'].strip()}")
-    return MetricResult(lines, {"count": len(found), "occurrences": found}, violations)
+    return MetricResult(lines, {"count": count, "total_count": len(found), "occurrences": found}, violations)
 
 
 def depth(path, limit):
@@ -721,7 +724,6 @@ def execute(paths, options):
     metric_files = []
     metric_findings = []
     project_values = {}
-    warnings = 0
     for path in paths:
         filename = name(path, options.path)
         print(filename)
@@ -729,9 +731,8 @@ def execute(paths, options):
             error = failures[path]
             detail = f"{type(error).__name__}: {error}"
             print(f"  ОШИБКА {detail}")
-            if options.report_dir:
-                metric_files.append({"file": filename, "status": "error",
-                                     "detail": detail, "metrics": {}})
+            metric_files.append({"file": filename, "status": "error",
+                                 "detail": detail, "metrics": {}})
             continue
         source, tree = sources[path]
         results = report(
@@ -750,16 +751,15 @@ def execute(paths, options):
         lines = [line for result in results.values() for line in result.lines]
         if lines:
             print("\n".join(lines))
-        warnings += sum(len(result.findings) for result in results.values())
         if options.report_dir:
             metric_files.append({
                 "file": filename, "status": "ok",
                 "metrics": {key: result.value for key, result in results.items()},
             })
-            metric_findings.extend(
-                replace(item, file=filename)
-                for result in results.values() for item in result.findings
-            )
+        metric_findings.extend(
+            replace(item, file=filename)
+            for result in results.values() for item in result.findings
+        )
     if "coverage" in chosen:
         value = (
             reports.coverage_total(
@@ -798,34 +798,34 @@ def execute(paths, options):
             )
             project_values["mutation_coverage"] = metric_report.optional_values(value)
     analyzer_reports = []
-    perfumes = 0
-    observations = 0
     for key in selected:
         if key not in ANALYZERS:
             continue
         result = strict_analysis.analyze(key, list(sources), options.path, options)
         analyzer_reports.append(result)
-        diagnostics.render(result)
-        summary = result.summary()
-        warnings += summary["warning_count"]
-        perfumes += summary["perfume_count"]
-        observations += summary["observation_count"]
+        diagnostics.render(result, details=options.verbose, original=True)
     incomplete = sum(
         item.status in strict_analysis.INCOMPLETE for item in analyzer_reports
     )
+    all_reports = list(analyzer_reports)
+    if chosen or failures:
+        details = "\n".join(
+            f"{item['file']}: {item['detail']}"
+            for item in metric_files if item["status"] == "error"
+        )
+        root = options.path if options.path.is_dir() else options.path.parent
+        all_reports.insert(0, diagnostics.Report(
+            "pyrobocop", "error" if failures else "ok",
+            ", ".join(chosen) or "чтение исходников", metric_findings, details, root=root,
+        ))
+    resolved = reconciliation.resolve(all_reports, options)
+    summary = resolved.summary()
+    if analyzer_reports:
+        print("\nЕдиная диагностика (strict-compatible):")
+        diagnostics.render(resolved.report)
     if options.report_dir:
         try:
-            all_reports = list(analyzer_reports)
-            if chosen or failures:
-                details = "\n".join(
-                    f"{item['file']}: {item['detail']}"
-                    for item in metric_files if item["status"] == "error"
-                )
-                all_reports.insert(0, diagnostics.Report(
-                    "pyrobocop", "error" if failures else "ok",
-                    ", ".join(chosen) or "чтение исходников", metric_findings, details,
-                ))
-            diagnostics.save(all_reports, options.report_dir)
+            diagnostics.save(all_reports, options.report_dir, resolved=resolved)
             if chosen:
                 diagnostics.dump(options.report_dir / "metrics.json", {
                     "selected": chosen,
@@ -838,9 +838,16 @@ def execute(paths, options):
             incomplete += 1
     if analyzer_reports:
         print(f"Неполных проверок анализаторов: {incomplete}")
-        print(f"Code Perfumes: {perfumes}; наблюдений: {observations}")
+        print(f"Code Perfumes: {summary['perfume_count']}; "
+              f"спорных: {summary['contested_perfume_count']}; "
+              f"наблюдений: {summary['observation_count']}")
+    print(f"Исходных замечаний: {summary['raw_warning_count']}; "
+          f"объединено повторов: {summary['duplicate_warning_count']}; "
+          f"исключено политикой: {summary['excluded_warning_count']}")
+    if summary["measurement_disagreement_count"]:
+        print(f"Расхождений оценок сложности: {summary['measurement_disagreement_count']}")
     print(
-        f"Итог: файлов {len(paths)}, предупреждений {warnings}, "
+        f"Итог: файлов {len(paths)}, предупреждений {summary['warning_count']}, "
         f"ошибок {len(failures) + incomplete}"
     )
     if options.verbose:

@@ -6,6 +6,8 @@ import sys
 import tempfile
 from pathlib import Path
 
+from pyrobocop.policy import LINE_LENGTH
+
 KINDS = {"exact": "exact", "renamed": "renamed", "gap": "gap", "ast": "ast"}
 
 
@@ -57,6 +59,7 @@ def comments(paths, command=("ruff",)):
                 "check",
                 "--isolated",
                 "--no-cache",
+                "--ignore-noqa",
                 "--select",
                 "ERA001",
                 "--output-format",
@@ -96,7 +99,7 @@ def style(paths, command=("ruff",)):
     found = {path: {"formatted": True, "violations": []} for path in paths}
     for action, arguments in (
         ("форматирование", ("format", "--check")),
-        ("правила PEP 8", ("check", "--select", "E,W")),
+        ("правила PEP 8", ("check", "--select", "E,W", "--preview", "--ignore-noqa")),
     ):
         try:
             result = subprocess.run(
@@ -106,7 +109,7 @@ def style(paths, command=("ruff",)):
                     "--isolated",
                     "--no-cache",
                     "--line-length",
-                    "79",
+                    str(LINE_LENGTH),
                     "--output-format",
                     "json",
                     *(str(path) for path in paths),

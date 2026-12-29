@@ -61,6 +61,32 @@ def matched_rules(node):
             yield "PE009"
 
 
+def loop_has_break(body):
+    """Ищем break именно этого цикла, без анализа достижимости."""
+    pending = list(body)
+    while pending:
+        node = pending.pop()
+        if isinstance(node, ast.Break):
+            return True
+        if isinstance(node, (ast.For, ast.AsyncFor, ast.While)):
+            # break в else вложенного цикла может относиться к внешнему.
+            pending.extend(node.orelse)
+        elif not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            pending.extend(ast.iter_child_nodes(node))
+    return False
+
+
+def properties(node, rule):
+    result = {"category": "code_perfume", "evidence": "syntax"}
+    if rule == "PE009":
+        result.update(
+            loop_has_break=loop_has_break(node.body),
+            else_start=node.body[-1].end_lineno + 1,
+            else_end=node.orelse[0].lineno,
+        )
+    return result
+
+
 def extract(source, filename):
     tree = ast.parse(source, filename=filename)
     # AST использует смещения в байтах UTF-8; отчёты — колонки в символах.
@@ -72,7 +98,7 @@ def extract(source, filename):
             findings.append(Finding(
                 f"pythonic.{rule}", "none", RULES[rule], filename,
                 node.lineno, len(prefix.decode("utf-8")) + 1,
-                {"category": "code_perfume", "evidence": "syntax"},
+                properties(node, rule),
                 kind="informational",
             ))
     return sorted(findings, key=lambda item: (item.line, item.column, item.rule))
