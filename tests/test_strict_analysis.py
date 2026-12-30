@@ -100,7 +100,7 @@ class TestStrictAnalysis(unittest.TestCase):
     def test_pyright_and_basedpyright_use_isolated_profiles(self):
         for tool, mode in (("pyright", "strict"), ("basedpyright", "all")):
             with self.subTest(tool=tool):
-                def checked(args, **kwargs):
+                def checked(args, mode=mode, **kwargs):
                     config = Path(args[args.index("--project") + 1])
                     settings = json.loads(config.read_text(encoding="utf-8"))
                     self.assertEqual(settings["typeCheckingMode"], mode)
@@ -116,6 +116,17 @@ class TestStrictAnalysis(unittest.TestCase):
                     report = self.analyze(tool)
                 self.assertEqual(report.status, "ok")
                 self.assertEqual((report.findings[0].line, report.findings[0].column), (1, 3))
+
+    def test_basedpyright_keeps_cycle_without_coordinates(self):
+        data = {"generalDiagnostics": [{"file": str(self.source),
+                "rule": "reportImportCycles", "message": "Cycle detected",
+                "severity": "error"}], "summary": {"filesAnalyzed": 1}}
+        with patch("pyrobocop.strict_analysis.subprocess.run", return_value=process(data, 1)):
+            report = self.analyze("basedpyright")
+        self.assertEqual((report.status, report.findings), ("ok", [
+            diagnostics.Finding("reportImportCycles", "error", "Cycle detected",
+                                "sample.py", 0, 0),
+        ]))
 
     def test_import_linter_requires_config(self):
         (self.root / ".importlinter").write_text("[importlinter]\n", encoding="utf-8")
@@ -279,6 +290,14 @@ class TestStrictAnalysis(unittest.TestCase):
         self.assertIn("--confidence-level=all", run.call_args.args[0])
         self.assertEqual(report.status, "ok")
         self.assertEqual(report.findings[0].rule, "B101")
+
+    def test_bandit_suppresses_progress_before_json(self):
+        def checked(args, **kwargs):
+            return process({"results": [], "errors": []} if "-q" in args else
+                           "Working... 100%\n{\"results\": [], \"errors\": []}")
+        with patch("pyrobocop.strict_analysis.subprocess.run", side_effect=checked):
+            report = self.analyze("bandit")
+        self.assertEqual(report.status, "ok")
 
     def test_codeql_uses_temporary_source_tree_and_sarif(self):
         def checked(args, **kwargs):

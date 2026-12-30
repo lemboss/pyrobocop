@@ -136,7 +136,7 @@ def lint(tool, paths, root, work, options):
         "wemake": ["--isolated", "--select=WPS", "--ignore=",
                    "--require-plugins=wemake-python-styleguide", f"--max-line-length={length}",
                    "--disable-noqa", "--jobs=1"],
-        "bandit": ["-f", "json", "--ignore-nosec", "--severity-level=all", "--confidence-level=all"],
+        "bandit": ["-q", "-f", "json", "--ignore-nosec", "--severity-level=all", "--confidence-level=all"],
     }
     if tool == "pylint":
         args[tool] = pylint_args(work)
@@ -216,13 +216,13 @@ def import_linter(root, options):
     result = run("lint-imports", ["--config", config, "--no-cache"], root,
                  options.analyzer_timeout)
     output = result.stdout + result.stderr
-    match = re.search(r"Contracts:\s*(\d+)\s+kept,\s*(\d+)\s+broken", output, re.I)
+    match = re.search(r"Contracts:\s*(\d+)\s+kept,\s*(\d+)\s+broken", output, re.IGNORECASE)
     if not match:
         raise CommandError(output.strip() or "Нет итогов проверки контрактов")
     kept, broken = map(int, match.groups())
     if not kept and not broken:
         raise NotConfigured("В конфигурации нет проверяемых контрактов")
-    names = re.findall(r"^[ \t]*(.*?)[ \t]+BROKEN[ \t]*$", output, re.M)
+    names = re.findall(r"^[ \t]*(.*?)[ \t]+BROKEN[ \t]*$", output, re.MULTILINE)
     findings = [
         diagnostics.Finding("broken-contract", "error", name)
         for name in names

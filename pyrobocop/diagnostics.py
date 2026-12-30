@@ -115,7 +115,8 @@ def mypy(data, root):
 def pyright(data, root):
     return [
         finding(root, item.get("rule"), item["severity"], item["message"], item["file"],
-                item["range"]["start"]["line"] + 1, item["range"]["start"]["character"] + 1)
+                item.get("range", {}).get("start", {}).get("line", -1) + 1,
+                item.get("range", {}).get("start", {}).get("character", -1) + 1)
         for item in data["generalDiagnostics"]
     ]
 

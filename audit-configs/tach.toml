@@ -1,0 +1,112 @@
+source_roots = ["."]
+exact = true
+ignore_type_checking_imports = false
+root_module = "forbid"
+exclude = ["tests/**", "build/**"]
+
+[external]
+exclude = [
+    "bandit",
+    "basedpyright",
+    "ccloc",
+    "coverage",
+    "flake8_annotations_complexity",
+    "import_linter",
+    "jscpd",
+    "mutmut",
+    "mypy",
+    "pylint",
+    "pyright",
+    "ruff",
+    "semgrep",
+    "tach",
+    "wemake_python_styleguide",
+]
+
+[[modules]]
+path = "pyrobocop"
+depends_on = []
+
+[[modules]]
+path = "pyrobocop.__main__"
+depends_on = ["pyrobocop.cli"]
+
+[[modules]]
+path = "pyrobocop.analysis"
+depends_on = []
+
+[[modules]]
+path = "pyrobocop.class_design"
+depends_on = []
+
+[[modules]]
+path = "pyrobocop.cli"
+depends_on = ["pyrobocop.analysis", "pyrobocop.class_design", "pyrobocop.config", "pyrobocop.diagnostics", "pyrobocop.external_tools", "pyrobocop.history", "pyrobocop.metric_report", "pyrobocop.metrics", "pyrobocop.none_analysis", "pyrobocop.reconciliation", "pyrobocop.reports", "pyrobocop.strict_analysis", "pyrobocop.type_metrics"]
+
+[[modules]]
+path = "pyrobocop.config"
+depends_on = []
+
+[[modules]]
+path = "pyrobocop.debtmap"
+depends_on = ["pyrobocop.diagnostics"]
+
+[[modules]]
+path = "pyrobocop.diagnostics"
+depends_on = ["pyrobocop.html_summary", "pyrobocop.reconciliation", "pyrobocop.sarif_export"]
+
+[[modules]]
+path = "pyrobocop.external_tools"
+depends_on = ["pyrobocop.policy"]
+
+[[modules]]
+path = "pyrobocop.history"
+depends_on = []
+
+[[modules]]
+path = "pyrobocop.html_summary"
+depends_on = ["pyrobocop.sarif_export"]
+
+[[modules]]
+path = "pyrobocop.metric_report"
+depends_on = ["pyrobocop.diagnostics"]
+
+[[modules]]
+path = "pyrobocop.metrics"
+depends_on = []
+
+[[modules]]
+path = "pyrobocop.none_analysis"
+depends_on = ["pyrobocop.none_analysis.analyzer"]
+
+[[modules]]
+path = "pyrobocop.none_analysis.analyzer"
+depends_on = []
+
+[[modules]]
+path = "pyrobocop.policy"
+depends_on = ["pyrobocop.config"]
+
+[[modules]]
+path = "pyrobocop.pythonic_extractor"
+depends_on = ["pyrobocop.diagnostics"]
+
+[[modules]]
+path = "pyrobocop.reconciliation"
+depends_on = ["pyrobocop.diagnostics", "pyrobocop.policy", "pyrobocop.sarif_export"]
+
+[[modules]]
+path = "pyrobocop.reports"
+depends_on = []
+
+[[modules]]
+path = "pyrobocop.sarif_export"
+depends_on = []
+
+[[modules]]
+path = "pyrobocop.strict_analysis"
+depends_on = ["pyrobocop.analysis", "pyrobocop.debtmap", "pyrobocop.diagnostics", "pyrobocop.external_tools", "pyrobocop.policy", "pyrobocop.pythonic_extractor"]
+
+[[modules]]
+path = "pyrobocop.type_metrics"
+depends_on = ["pyrobocop.class_design"]

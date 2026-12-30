@@ -2,8 +2,9 @@
 
 import ast
 
-
-EXCLUDED = {".git", ".venv", "venv", "__pycache__", ".mypy_cache", ".pytest_cache"}
+EXCLUDED = {
+    ".git", ".venv", "venv", "__pycache__", ".mypy_cache", ".pytest_cache", "build",
+}
 
 
 def paths(path):

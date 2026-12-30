@@ -23,6 +23,14 @@ class TestAnalysis(unittest.TestCase):
             paths = analysis.paths(Path(folder))
             assert_that([path.name for path in paths], equal_to(["module.py"]))
 
+    def test_build_directory_is_not_scanned(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "build").mkdir()
+            (root / "build" / "copy.py").write_text("value = 1\n", encoding="utf-8")
+            (root / "source.py").write_text("value = 2\n", encoding="utf-8")
+            assert_that(analysis.paths(root), equal_to([root / "source.py"]))
+
     def test_symbols_include_global_class_and_function(self):
         source = "value = 1\nclass Box: pass\ndef task(x: int) -> str: pass\n"
         assert_that([entry["name"] for entry in analysis.symbols(source)], equal_to(["value", "Box", "task"]))

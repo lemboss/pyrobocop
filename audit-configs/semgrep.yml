@@ -1,0 +1,24 @@
+rules:
+  - id: pyrobocop-no-dynamic-execution
+    languages: [python]
+    severity: ERROR
+    message: Avoid executing dynamic Python code
+    pattern-either:
+      - pattern: eval(...)
+      - pattern: exec(...)
+
+  - id: pyrobocop-no-silent-exception
+    languages: [python]
+    severity: WARNING
+    message: Handle or propagate exceptions
+    pattern-either:
+      - pattern: |
+          try:
+              ...
+          except:
+              pass
+      - pattern: |
+          try:
+              ...
+          except $ERROR:
+              pass
