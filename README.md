@@ -11,7 +11,6 @@ Pyrobocop — инструмент командной строки для ста
   - [Windows PowerShell](#windows-powershell)
   - [Зависимости и внешние инструменты](#зависимости-и-внешние-инструменты)
     - [Core — базовая установка](#core--базовая-установка)
-    - [Extended — расширенная установка](#extended--расширенная-установка)
     - [External — системные и внешние CLI](#external--системные-и-внешние-cli)
     - [Проверка полной установки](#проверка-полной-установки)
   - [Запуск](#запуск)
@@ -61,7 +60,7 @@ Pyrobocop — инструмент командной строки для ста
 
 ## Установка и запуск
 
-Нужны Python 3.10 или новее и доступ к репозиторию. Для расширенного набора рекомендуется Python 3.12. Все команды установки Python-пакетов выполняются из каталога, где находятся [requirements.txt](requirements.txt), [requirements-extended.txt](requirements-extended.txt) и [pyproject.toml](pyproject.toml).
+Нужны Python 3.10 или новее и доступ к репозиторию. Для полной установки Python-инструментов рекомендуется Python 3.12. Все команды установки Python-пакетов выполняются из каталога, где находятся [requirements.txt](requirements.txt) и [pyproject.toml](pyproject.toml).
 
 ### macOS и Linux
 
@@ -84,12 +83,11 @@ py -3 -m venv .venv
 
 ### Зависимости и внешние инструменты
 
-Установка разделена на три уровня. Сначала установите Core, затем при необходимости Extended и External. Ошибка установки необязательного инструмента не должна препятствовать предварительной установке Core.
+Установка разделена на Core и External. Core включает Pyrobocop и все Python-инструменты. External содержит отдельные программы, которые устанавливаются в операционной системе.
 
 | Уровень | Что входит | Как установить |
 | --- | --- | --- |
-| Core | Pyrobocop, Lizard, Radon, Complexipy, Cognitive Complexity, Vulture, Flake8, Flake8 Annotations Complexity, jscpd, Ruff | `python -m pip install -r requirements.txt` |
-| Extended | ccloc, Coverage, Mutmut, Mypy, Pylint, Wemake, Pyright, Basedpyright, Import Linter, Tach, Semgrep, Bandit | `python -m pip install -r requirements-extended.txt` |
+| Core | Pyrobocop, Lizard, Radon, Complexipy, Cognitive Complexity, Vulture, Flake8, Flake8 Annotations Complexity, jscpd, Ruff, ccloc, Coverage, Mutmut, Mypy, Pylint, Wemake, Pyright, Basedpyright, Import Linter, Tach, Semgrep, Bandit | `python -m pip install -r requirements.txt` |
 | External | CodeQL CLI с Python query packs, Debtmap CLI; системные Git, Node.js и Cargo при необходимости | Отдельная установка по [инструкции ниже](#external--системные-и-внешние-cli) |
 
 PythonicExtractor реализован внутри Pyrobocop на стандартном Python AST; отдельно устанавливать его не нужно. Pyrobocop не устанавливает внешние программы при запуске анализа и не поставляет конфигурации анализируемых проектов. Используйте разрешённые источники пакетов и бинарных файлов, особенно при установке в корпоративной среде.
@@ -104,25 +102,9 @@ python -m pip check
 python -m pyrobocop --help
 ```
 
-Эквивалентная установка из исходников: `python -m pip install .`. Core содержит все обязательные Python-зависимости для обычных метрик и проверок Ruff/Flake8. Git для анализа истории устанавливается отдельно; без доступной истории соответствующие метрики не рассчитываются.
+Эквивалентная установка из исходников: `python -m pip install .`. Обе команды устанавливают все Python-зависимости, перечисленные в таблице выше. Git для анализа истории устанавливается отдельно; без доступной истории соответствующие метрики не рассчитываются.
 
-#### Extended — расширенная установка
-
-В том же виртуальном окружении выполните:
-
-```bash
-python -m pip install -r requirements-extended.txt
-python -m pip check
-```
-
-Эквивалентная команда — `python -m pip install ".[extended]"`. Extra `extended` включает оба существующих набора `tools` и `analyzers` и автоматически устанавливает Core, если он ещё не установлен. Прежняя команда `python -m pip install ".[tools,analyzers]"` также поддерживается.
-
-Если полный набор не устанавливается, попробуйте группы по отдельности, а затем установите только нужные инструменты:
-
-```bash
-python -m pip install ".[tools]"
-python -m pip install ".[analyzers]"
-```
+Проверить или переустановить отдельный инструмент Core можно следующими командами:
 
 | Пакет | Команда отдельной установки (в том же окружении) | Проверка после установки |
 | --- | --- | --- |
@@ -142,12 +124,12 @@ python -m pip install ".[analyzers]"
 Учитывайте дополнительные требования:
 
 - Pyright: Python-обёртка может загрузить Node.js и npm-пакет Pyright при первом запуске; заранее подготовьте разрешённый Node.js/npm и CLI либо используйте [описанный на PyPI](https://pypi.org/project/pyright/) способ установки в вашей среде. Одной записи в `pip list` недостаточно.
-- Tach и Semgrep требуют совместимых нативных сборок. См. [установку Tach](https://docs.gauge.sh/getting-started/getting-started/) и [требования Semgrep](https://docs.semgrep.dev/prerequisites). Для Intel macOS используйте совместимую версию Semgrep: `python -m pip install ".[extended]" "semgrep>=1.100,<1.183"`. На Apple Silicon используйте arm64 Python. Если нативная установка в Windows не работает, установите Pyrobocop и нужные анализаторы в одном Linux-окружении WSL2. Установка расширенного набора не гарантируется на каждой комбинации ОС, архитектуры и версии Python.
+- Tach и Semgrep требуют совместимых нативных сборок. См. [установку Tach](https://docs.gauge.sh/getting-started/getting-started/) и [требования Semgrep](https://docs.semgrep.dev/prerequisites). Для Intel macOS используйте совместимую версию Semgrep: `python -m pip install . "semgrep>=1.100,<1.183"`. На Apple Silicon используйте arm64 Python. Если нативная установка в Windows не работает, установите Pyrobocop в Linux-окружении WSL2. Установка Core не гарантируется на каждой комбинации ОС, архитектуры и версии Python.
 - Import Linter, Tach и Semgrep: после установки необходимо передавать конфигурации соответствующих анализаторов при запуске. Pyrobocop не создаёт их автоматически (см. [внешние конфигурации при запуске](#внешние-конфигурации-при-запуске)).
 
 #### External — системные и внешние CLI
 
-Внешние анализаторы не включены в `pip install .` и `pip install ".[extended]"`. Установите их в ОС, из которой запускается Pyrobocop, и добавьте каталоги с исполняемыми файлами в `PATH`.
+Внешние анализаторы не включены в `pip install .`. Установите их в ОС, из которой запускается Pyrobocop, и добавьте каталоги с исполняемыми файлами в `PATH`.
 
 **Git и Node.js.** Если отсутствуют, скачайте установщики из [Git](https://git-scm.com/install/) и [Node.js](https://nodejs.org/en/download) или используйте одобренный системный пакетный менеджер. Git нужен для метрик истории, Node.js/npm — для выбранного способа установки Pyright. Проверьте:
 
@@ -212,7 +194,7 @@ pyrobocop pyrobocop --debtmap --report-dir quality-reports/debtmap-check
 pyrobocop pyrobocop --codeql --report-dir quality-reports/codeql-check
 ```
 
-Запустите CodeQL только при наличии права на анализ этого репозитория. Команды `--version` и `--help` проверяют запуск CLI, но только завершённый анализ подтверждает совместимость формата отчёта, query packs и параметров адаптера. Если выбранный инструмент отсутствует, Pyrobocop возвращает `unavailable` и код выхода `2`, а не выдаёт отсутствие замечаний за успешную проверку. Для общего аудита используйте `--all` с установленными Extended/External и [необходимыми конфигурациями](#внешние-конфигурации-при-запуске).
+Запустите CodeQL только при наличии права на анализ этого репозитория. Команды `--version` и `--help` проверяют запуск CLI, но только завершённый анализ подтверждает совместимость формата отчёта, query packs и параметров адаптера. Если выбранный инструмент отсутствует, Pyrobocop возвращает `unavailable` и код выхода `2`, а не выдаёт отсутствие замечаний за успешную проверку. Для общего аудита используйте `--all` с установленными External и [необходимыми конфигурациями](#внешние-конфигурации-при-запуске).
 
 ### Запуск
 
@@ -418,7 +400,7 @@ sample.py
 
 Флаг `-v` добавляет определения выбранных метрик и ссылки на их источники. Поддиректории `.git`, `.venv`, `venv`, `__pycache__`, `.mypy_cache` и `.pytest_cache` при обходе пропускаются. Явно переданный файл анализируется независимо от расположения.
 
-Готовые отчёты передаются флагами `--coverage-report`, `--mutation-report` и `--mypy-report`. Без них соответствующие показатели выводят «нет данных». Для создания отчётов можно установить набор `tools`: `python -m pip install ".[tools]"`. Pyrobocop сам не запускает тесты; готовый отчёт mypy читается через `--type-errors`, а отдельный запуск строгого mypy доступен через `--mypy`.
+Готовые отчёты передаются флагами `--coverage-report`, `--mutation-report` и `--mypy-report`. Без них соответствующие показатели выводят «нет данных». Coverage, Mutmut и Mypy входят в Core и могут создавать эти отчёты. Pyrobocop сам не запускает тесты; готовый отчёт mypy читается через `--type-errors`, а отдельный запуск строгого mypy доступен через `--mypy`.
 
 С флагом `--coverage` после показателей файлов печатается `coverage_total: lines=... branches=...`. Общий процент считается по сумме покрытых и исполняемых строк выбранных файлов; файлы отчёта вне указанного пути не учитываются. Если в отчёте нет хотя бы одного выбранного файла, итог показывает «нет данных». Покрытие ветвей показывается отдельно, если оно измерялось для всех выбранных файлов.
 
@@ -445,7 +427,7 @@ python3 -m unittest discover -s tests -v
 
 ## Подсчёт строк проекта
 
-После установки Extended (или набора `tools`) запустите в корне репозитория:
+После установки Core запустите в корне репозитория:
 
 ```bash
 ccloc . -e .py -x .venv -x venv -x __pycache__ -x build
@@ -747,8 +729,8 @@ Pyrobocop объединяет 14 независимых диагностиче�
 | Кандидаты положительных Pythonic-идиом | Локальная AST-реализация PythonicExtractor, PE001–PE009 ([разделы 2.1.5](#215-технический-долг-и-положительные-инженерные-практики), [2.3](#23-code-perfumes-и-анализ-технического-долга)) |
 | Покрытие, мутации, ошибки типов | Чтение готовых отчётов coverage.py, mutmut и mypy; для отдельного запуска mypy предусмотрен флаг `--mypy` |
 
-Runtime-зависимости проекта: `lizard==1.26.1`, `radon==6.0.1`, `complexipy==9.0.0`, `cognitive-complexity==1.3.0`, `vulture==2.16`, `flake8==7.3.0`, `flake8-annotations-complexity==0.2.0`, `jscpd==5.4.4`, `ruff==0.17.8`; для Python ниже 3.11 — `tomli>=2,<3`.
-Core (`requirements.txt` или `pip install .`) устанавливает только обязательные зависимости. Extended (`requirements-extended.txt` или `pip install ".[extended]"`) включает Core и оба дополнительных набора: `tools` (ccloc, coverage.py, mutmut, mypy и Pylint) и `analyzers` (Wemake, Pyright, Basedpyright, Import Linter, Tach, Semgrep и Bandit). External (CodeQL CLI, query packs и Debtmap CLI) устанавливается отдельно по [инструкции](#external--системные-и-внешние-cli), PythonicExtractor реализован на стандартном AST. Все три уровня описаны в [разделе установки](#зависимости-и-внешние-инструменты).
+Runtime-зависимости проекта: `lizard==1.26.1`, `radon==6.0.1`, `complexipy==9.0.0`, `cognitive-complexity==1.3.0`, `vulture==2.16`, `flake8==7.3.0`, `flake8-annotations-complexity==0.2.0`, `jscpd==5.4.4`, `ruff==0.17.8`, `ccloc==0.1.6`, `coverage==7.16.2`, `mutmut==3.10.0`, `mypy==2.5.0`, `pylint>=3,<5`, `wemake-python-styleguide>=1,<2`, `pyright>=1.1.400,<2`, `basedpyright>=1.30,<2`, `import-linter>=2,<3`, `tach>=0.25,<1`, `semgrep>=1.100,<2`, `bandit>=1.7,<2`; для Python ниже 3.11 — `tomli>=2,<3`.
+Core (`requirements.txt` или `pip install .`) устанавливает все Python-зависимости. External (CodeQL CLI, query packs и Debtmap CLI) устанавливается отдельно по [инструкции](#external--системные-и-внешние-cli), PythonicExtractor реализован на стандартном AST. Оба уровня описаны в [разделе установки](#зависимости-и-внешние-инструменты).
 
 #### 3.1. Каталог инструментов и библиотек
 
@@ -844,7 +826,7 @@ Core (`requirements.txt` или `pip install .`) устанавливает то
 
 #### Реализованная первая очередь
 
-Источники выбраны в порядке предпочтения: имеющиеся зависимости и стандартная библиотека Python, затем новые библиотеки Python, затем отдельные программы. jscpd и Ruff входят в обязательные зависимости Core, поскольку запускаются при обычном анализе. Набор `tools` в `pyproject.toml` устанавливает coverage.py, mutmut, mypy, ccloc и Pylint, а `analyzers` — дополнительные анализаторы; оба набора включены в Extended (`requirements-extended.txt`). External устанавливается независимо. Отсутствие готового отчёта даёт «нет данных», а повреждённый отчёт — код выхода `2`.
+Источники выбраны в порядке предпочтения: имеющиеся зависимости и стандартная библиотека Python, затем новые библиотеки Python, затем отдельные программы. Все Python-инструменты, включая jscpd, Ruff, coverage.py, mutmut, mypy, ccloc, Pylint и строгие анализаторы, входят в Core. External устанавливается независимо. Отсутствие готового отчёта даёт «нет данных», а повреждённый отчёт — код выхода `2`.
 
 | Показатели | Выбранный источник | Граница результата |
 | --- | --- | --- |

@@ -19,18 +19,11 @@ dependencies = [
     "jscpd==5.4.4",
     "ruff==0.17.8",
     "tomli>=2,<3; python_version < '3.11'",
-]
-
-[project.optional-dependencies]
-test = ["PyHamcrest>=2,<3"]
-tools = [
     "ccloc==0.1.6",
     "coverage==7.16.2",
     "mutmut==3.10.0",
     "mypy==2.5.0",
     "pylint>=3,<5",
-]
-analyzers = [
     "wemake-python-styleguide>=1,<2",
     "pyright>=1.1.400,<2",
     "basedpyright>=1.30,<2",
@@ -39,7 +32,9 @@ analyzers = [
     "semgrep>=1.100,<2",
     "bandit>=1.7,<2",
 ]
-extended = ["pyrobocop[tools,analyzers]"]
+
+[project.optional-dependencies]
+test = ["PyHamcrest>=2,<3"]
 
 [project.scripts]
 pyrobocop = "pyrobocop.cli:main"
