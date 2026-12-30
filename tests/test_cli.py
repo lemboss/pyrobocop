@@ -273,10 +273,7 @@ class TestCli(unittest.TestCase):
             script.chmod(0o755)
             output = io.StringIO()
             with (
-                patch.dict(
-                    os.environ,
-                    {"PATH": f"{root}{os.pathsep}{os.environ['PATH']}"},
-                ),
+                patch("pyrobocop.strict_analysis.binary", return_value=(str(script),)),
                 redirect_stdout(output),
             ):
                 main([str(path), "--pylint"])
@@ -403,9 +400,11 @@ class TestCli(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "sample.py"
             path.write_text("def broken(:\n", encoding="utf-8")
-            with redirect_stdout(io.StringIO()):
-                result = main([str(path), "--all"])
+            output = io.StringIO()
+            with redirect_stdout(output):
+                result = main([str(path), "--cyclomatic"])
             assert_that(result, equal_to(2))
+            self.assertIn("SyntaxError", output.getvalue())
 
     def test_project_config_sets_none_threshold(self):
         with tempfile.TemporaryDirectory() as folder:

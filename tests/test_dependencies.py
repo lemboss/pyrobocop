@@ -58,4 +58,12 @@ class TestDependencies(unittest.TestCase):
             .read_text(encoding="utf-8")
             .splitlines()
         )
-        assert_that(entries, equal_to(dependencies + [".[tools,analyzers]"]))
+        assert_that(entries, equal_to(dependencies + ["."]))
+
+    def test_extended_installation_includes_all_optional_tools(self):
+        root = Path(__file__).resolve().parents[1]
+        with (root / "pyproject.toml").open("rb") as stream:
+            extras = tomllib.load(stream)["project"]["optional-dependencies"]
+        assert_that(extras["extended"], equal_to(["pyrobocop[tools,analyzers]"]))
+        entries = (root / "requirements-extended.txt").read_text(encoding="utf-8").splitlines()
+        assert_that(entries, equal_to([".[extended]"]))

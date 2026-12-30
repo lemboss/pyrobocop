@@ -233,7 +233,7 @@ def parser():
     command.add_argument(
         "--all",
         action="store_true",
-        help="Запустить все метрики, перечни и строгие анализаторы",
+        help="Запустить все метрики, перечни и строгие анализаторы (нужны конфиги Import Linter, Tach и Semgrep)",
     )
     command.add_argument(
         "-v",
@@ -252,7 +252,7 @@ def parser():
     )
     command.add_argument(
         "--analyzers", action="store_true",
-        help="Запустить все строгие статические анализаторы",
+        help="Запустить все строгие статические анализаторы (нужны конфиги Import Linter, Tach и Semgrep)",
     )
     command.add_argument(
         "--report-dir", type=Path,
@@ -263,8 +263,16 @@ def parser():
         help="Тайм-аут каждой команды строгого анализа (600 с)",
     )
     command.add_argument(
+        "--import-linter-config", type=Path, metavar="FILE",
+        help="Файл контрактов Import Linter (обязателен для --import-linter)",
+    )
+    command.add_argument(
+        "--tach-config", type=Path, metavar="FILE",
+        help="Файл границ модулей Tach (обязателен для --tach)",
+    )
+    command.add_argument(
         "--semgrep-config", action="append", default=[], metavar="PATH_OR_REGISTRY",
-        help="Локальные правила Semgrep или явно выбранный Registry pack; повторяемый",
+        help="Обязательный для --semgrep путь к правилам или Registry pack; повторяемый",
     )
     command.add_argument(
         "--codeql-suite", action="append", default=[], metavar="SUITE",
@@ -295,6 +303,17 @@ def selection(options):
     return chosen or [
         key for key in METRICS if key not in ("imports", "symbols", "style")
     ]
+
+
+def validate_analyzer_configs(options):
+    required = {"import_linter", "tach", "semgrep"}
+    missing = [
+        f"--{tool.replace('_', '-')}-config"
+        for tool in selection(options)
+        if tool in required and not getattr(options, f"{tool}_config")
+    ]
+    if missing:
+        raise ValueError("Для выбранных анализаторов укажите " + ", ".join(missing))
 
 
 def name(path, root):
@@ -648,6 +667,7 @@ def main(arguments=None):
     command = parser()
     options = command.parse_args(arguments)
     try:
+        validate_analyzer_configs(options)
         paths = analysis.paths(options.path)
         limits = config.load(options.path)
         limits.update(

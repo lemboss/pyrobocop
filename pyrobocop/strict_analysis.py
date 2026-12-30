@@ -11,7 +11,7 @@ import tempfile
 from importlib import metadata
 from pathlib import Path
 
-from pyrobocop import debtmap, diagnostics, policy, pythonic_extractor
+from pyrobocop import analysis, debtmap, diagnostics, policy, pythonic_extractor
 from pyrobocop.external_tools import binary
 
 PROFILES = {
@@ -194,21 +194,25 @@ def typecheck(tool, paths, root, work, options):
     return findings, data, "ok", result.stderr.strip()
 
 
-def import_config(root):
-    for name in (".importlinter", "setup.cfg", "pyproject.toml"):
-        path = root / name
-        if not path.is_file():
-            continue
-        text = path.read_text(encoding="utf-8")
-        if name == ".importlinter" or re.search(
-            r"^\s*\[(?:tool\.importlinter|importlinter)\]", text, flags=re.M,
-        ):
-            return path
-    raise NotConfigured("Нет .importlinter или секции importlinter в конфигурации проекта")
+def local_path(value, root):
+    """Сначала разрешаем путь относительно каталога запуска, затем проекта."""
+    path = Path(value).expanduser()
+    if not path.is_absolute() and not path.exists():
+        path = root / path
+    return path.resolve()
+
+
+def required_config(value, root, flag, *, allow_directory=False):
+    if value is None:
+        raise NotConfigured(f"Укажите {flag} с путём к конфигурации")
+    path = local_path(value, root)
+    if not (path.is_file() or (allow_directory and path.is_dir())):
+        raise CommandError(f"{flag}: конфигурация не найдена или неверный тип пути: {path}")
+    return path
 
 
 def import_linter(root, options):
-    config = import_config(root)
+    config = required_config(options.import_linter_config, root, "--import-linter-config")
     result = run("lint-imports", ["--config", config, "--no-cache"], root,
                  options.analyzer_timeout)
     output = result.stdout + result.stderr
@@ -229,9 +233,36 @@ def import_linter(root, options):
                       "kept": kept, "broken": broken}, "ok", output.strip()
 
 
-def tach(root, options):
-    if not any((root / name).is_file() for name in ("tach.toml", "tach.yml", "tach.yaml")):
-        raise NotConfigured("Нет конфигурации Tach с границами модулей")
+def tach_snapshot(root, work, config):
+    """Tach ищет конфиг в корне; не устанавливаем его в исходный проект."""
+    if config.suffix not in {".toml", ".yml", ".yaml"}:
+        raise CommandError("--tach-config: ожидается файл TOML или YAML")
+    source = work / "source"
+
+    def raise_error(error):
+        raise error
+
+    for folder, directories, files in os.walk(root, onerror=raise_error):
+        directories[:] = [name for name in directories if name not in analysis.EXCLUDED]
+        directory = Path(folder)
+        destination = source / directory.relative_to(root)
+        destination.mkdir(parents=True, exist_ok=True)
+        for name in files:
+            path = directory / name
+            if (
+                path.suffix in {".py", ".pyi"}
+                or name in {"pyproject.toml", "setup.cfg", ".gitignore", "tach.domain.toml"}
+                or (name.startswith("requirements") and path.suffix == ".txt")
+            ):
+                shutil.copyfile(path, destination / name)
+    filename = "tach.toml" if config.suffix == ".toml" else "tach.yml"
+    shutil.copyfile(config, source / filename)
+    return source
+
+
+def tach(root, work, options):
+    config = required_config(options.tach_config, root, "--tach-config")
+    source = tach_snapshot(root, work, config)
     results = {}
     findings = []
     errors = []
@@ -240,7 +271,7 @@ def tach(root, options):
         ("check-external", ["check-external"]),
     ):
         try:
-            result = run("tach", args, root, options.analyzer_timeout)
+            result = run("tach", args, source, options.analyzer_timeout)
         except CommandError as error:
             errors.append(str(error))
             continue
@@ -252,7 +283,7 @@ def tach(root, options):
             # Не выдаём произвольный сбой процесса за нарушение архитектуры.
             lines = [line.strip() for line in output.splitlines() if "❌" in line]
             if lines:
-                findings.extend(tach_finding(name, line, root) for line in lines)
+                findings.extend(tach_finding(name, line, source) for line in lines)
             else:
                 errors.append(output.strip() or f"tach {name}: код 1")
     detail = "\n".join(
@@ -271,18 +302,18 @@ def tach_finding(name, line, root):
 
 
 def semgrep(paths, root, options):
-    configs = options.semgrep_config or [
-        str(root / name) for name in (".semgrep.yml", ".semgrep.yaml", ".semgrep", "semgrep.yml", "semgrep.yaml")
-        if (root / name).exists()
-    ]
-    if not configs:
-        raise NotConfigured("Укажите --semgrep-config PATH/REGISTRY или локальные .semgrep.yml/.semgrep/")
+    if not options.semgrep_config:
+        raise NotConfigured("Укажите --semgrep-config PATH_OR_REGISTRY")
     # Не скачиваем правила и не обращаемся к Registry без явного выбора.
-    configs = [
-        str(Path(value).resolve()) if Path(value).exists() else
-        str((root / value).resolve()) if (root / value).exists() else value
-        for value in configs
-    ]
+    configs = []
+    for value in options.semgrep_config:
+        path = local_path(value, root)
+        if path.is_file() or path.is_dir():
+            configs.append(str(path))
+        elif value == "auto" or value.startswith(("p/", "r/", "s/", "https://", "http://")):
+            configs.append(value)
+        else:
+            raise CommandError(f"--semgrep-config: конфигурация не найдена: {path}")
     result = run(
         "semgrep", ["scan", "--json", "--metrics=off", "--disable-version-check",
                     "--no-git-ignore", "--disable-nosem", "--strict",
@@ -377,7 +408,7 @@ def analyze(tool, paths, target, options):
             elif tool == "import_linter":
                 result = import_linter(root, options)
             elif tool == "tach":
-                result = tach(root, options)
+                result = tach(root, work, options)
             elif tool == "semgrep":
                 result = semgrep(paths, root, options)
             elif tool == "debtmap":

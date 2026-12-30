@@ -118,35 +118,83 @@ class TestStrictAnalysis(unittest.TestCase):
                 self.assertEqual((report.findings[0].line, report.findings[0].column), (1, 3))
 
     def test_import_linter_requires_config(self):
+        (self.root / ".importlinter").write_text("[importlinter]\n", encoding="utf-8")
         with patch("pyrobocop.strict_analysis.subprocess.run") as run:
             report = self.analyze("import_linter")
         self.assertEqual(report.status, "not_configured")
+        self.assertIn("--import-linter-config", report.detail)
         run.assert_not_called()
 
     def test_import_linter_reports_broken_contracts(self):
-        (self.root / ".importlinter").write_text("[importlinter]\n", encoding="utf-8")
+        with tempfile.TemporaryDirectory() as folder:
+            config = Path(folder) / "contracts.ini"
+            config.write_text("[importlinter]\n", encoding="utf-8")
+            self.options = parser().parse_args([
+                str(self.root), "--import-linter", "--import-linter-config", str(config),
+            ])
+            self.assert_import_linter_contracts(config)
+
+    def assert_import_linter_contracts(self, config):
         with patch("pyrobocop.strict_analysis.subprocess.run", return_value=process(
             "Layer isolation BROKEN\nContracts: 2 kept, 1 broken.\n", 1,
         )) as run:
             report = self.analyze("import_linter")
-        self.assertIn("--no-cache", run.call_args.args[0])
+        args = run.call_args.args[0]
+        self.assertIn("--no-cache", args)
+        self.assertEqual(args[args.index("--config") + 1], str(config.resolve()))
+        self.assertEqual(run.call_args.kwargs["cwd"], self.root)
         self.assertEqual(report.status, "ok")
         self.assertEqual(report.findings[0].message, "Layer isolation")
         self.assertEqual(report.native["broken"], 1)
 
     def test_tach_checks_both_contract_types(self):
-        (self.root / "tach.toml").write_text("", encoding="utf-8")
-        with patch("pyrobocop.strict_analysis.subprocess.run", side_effect=[
-            process("❌ sample.py[L1]: forbidden dependency\n", 1),
-            process("All dependencies satisfied\n"),
-        ]) as run:
+        original = self.root / "tach.toml"
+        original.write_text("# must not be used\n", encoding="utf-8")
+        (self.root / "pyproject.toml").write_text("[project]\nname = 'sample'\n")
+        (self.root / "requirements.txt").write_text("requests\n")
+        (self.root / ".gitignore").write_text("ignored.py\n")
+        (self.root / "domain").mkdir()
+        (self.root / "domain" / "tach.domain.toml").write_text("# domain\n")
+        configs = tempfile.TemporaryDirectory()
+        self.addCleanup(configs.cleanup)
+        self.options = parser().parse_args([str(self.root), "--tach", "--tach-config",
+            str(Path(configs.name) / "custom.toml")])
+        self.options.tach_config.write_text("source_roots = ['.']\n")
+        snapshot = None
+
+        def checked(args, **kwargs):
+            nonlocal snapshot
+            snapshot = kwargs["cwd"]
+            self.assertNotEqual(snapshot, self.root)
+            self.assertEqual((snapshot / "tach.toml").read_text(),
+                             self.options.tach_config.read_text())
+            for name in ("sample.py", "pyproject.toml", "requirements.txt", ".gitignore",
+                         "domain/tach.domain.toml"):
+                self.assertEqual((snapshot / name).read_bytes(), (self.root / name).read_bytes())
+            if "check" in args:
+                return process(f"❌ {snapshot / 'sample.py'}[L1]: forbidden dependency\n", 1)
+            return process("All dependencies satisfied\n")
+
+        with patch("pyrobocop.strict_analysis.subprocess.run", side_effect=checked) as run:
             report = self.analyze("tach")
         self.assertIn("--exact", run.call_args_list[0].args[0])
         self.assertIn("check-external", run.call_args_list[1].args[0])
         self.assertEqual(report.status, "ok")
         self.assertEqual(report.findings[0].rule, "check")
+        self.assertEqual(report.findings[0].file, "sample.py")
+        self.assertEqual(original.read_text(), "# must not be used\n")
+        self.assertFalse(snapshot.exists())
+
+    def test_tach_requires_explicit_config(self):
+        (self.root / "tach.toml").write_text("source_roots = ['.']\n")
+        with patch("pyrobocop.strict_analysis.subprocess.run") as run:
+            report = self.analyze("tach")
+        self.assertEqual(report.status, "not_configured")
+        self.assertIn("--tach-config", report.detail)
+        run.assert_not_called()
 
     def test_semgrep_requires_explicit_rules_and_preserves_partial_errors(self):
+        (self.root / ".semgrep.yml").write_text("rules: []\n")
         self.assertEqual(self.analyze("semgrep").status, "not_configured")
         self.options.semgrep_config = ["p/python", "p/security-audit"]
         data = {"results": [{"check_id": "python.example", "path": str(self.source),
@@ -160,6 +208,66 @@ class TestStrictAnalysis(unittest.TestCase):
         self.assertEqual(run.call_args.args[0].count("--config"), 2)
         self.assertEqual(report.status, "error")
         self.assertEqual(report.findings[0].rule, "python.example")
+
+    def test_semgrep_resolves_multiple_local_configs(self):
+        rules = self.root / "local-rules.yml"
+        rules.write_text("rules: []\n")
+        directory = self.root / "local-rules"
+        directory.mkdir()
+        self.options = parser().parse_args([str(self.root), "--semgrep",
+            "--semgrep-config", rules.name, "--semgrep-config", str(directory)])
+        with patch("pyrobocop.strict_analysis.subprocess.run", return_value=process(
+            {"results": [], "errors": [], "paths": {"scanned": [str(self.source)]}},
+        )) as run:
+            report = self.analyze("semgrep")
+        args = run.call_args.args[0]
+        configs = [args[i + 1] for i, value in enumerate(args) if value == "--config"]
+        self.assertEqual(configs, [str(rules), str(directory)])
+        self.assertEqual(report.status, "ok")
+
+    def test_missing_explicit_configs_are_errors_without_running_tools(self):
+        missing = self.root / "missing.toml"
+        self.options = parser().parse_args([str(self.root), "--import-linter-config", str(missing),
+            "--tach-config", str(missing), "--semgrep-config", str(missing)])
+        for tool in ("import_linter", "tach", "semgrep"):
+            with self.subTest(tool=tool), patch("pyrobocop.strict_analysis.subprocess.run") as run:
+                report = self.analyze(tool)
+                self.assertEqual(report.status, "error")
+                self.assertIn(str(missing), report.detail)
+                run.assert_not_called()
+
+    def test_cli_rejects_missing_configs_before_starting_any_checks(self):
+        reports = self.root / "reports"
+        configs = {"--import-linter-config", "--tach-config", "--semgrep-config"}
+        cases = (
+            (["--ruff", "--import-linter"], {"--import-linter-config"}),
+            (["--tach"], {"--tach-config"}),
+            (["--semgrep"], {"--semgrep-config"}),
+            (["--all"], configs),
+            (["--analyzers", "--semgrep-config", "p/python"], configs - {"--semgrep-config"}),
+        )
+        for flags, missing in cases:
+            with self.subTest(flags=flags), patch("pyrobocop.cli.execute") as execute:
+                output = io.StringIO()
+                with redirect_stdout(output):
+                    status = main([str(self.root), *flags, "--report-dir", str(reports)])
+                self.assertEqual(status, 2)
+                self.assertEqual({flag for flag in configs if flag in output.getvalue()}, missing)
+                execute.assert_not_called()
+                self.assertFalse(reports.exists())
+
+    def test_cli_requires_configs_only_for_selected_analyzers(self):
+        import_config = self.root / "contracts.ini"
+        import_config.write_text("[importlinter]\n")
+        tach_config = self.root / "architecture.toml"
+        tach_config.write_text("source_roots = ['.']\n")
+        flags = ["--import-linter-config", str(import_config), "--tach-config", str(tach_config),
+                 "--semgrep-config", "p/python"]
+        for args in ([], ["--ruff"], ["--codeql"], ["--tach", *flags[2:4]],
+                     ["--all", *flags], ["--analyzers", *flags]):
+            with self.subTest(args=args), patch("pyrobocop.cli.execute", return_value=0) as execute:
+                self.assertEqual(main([str(self.root), *args]), 0)
+                execute.assert_called_once()
 
     def test_bandit_scans_all_levels(self):
         data = {"results": [{"test_id": "B101", "issue_severity": "LOW",
