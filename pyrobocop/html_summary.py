@@ -201,16 +201,33 @@ def metric_cards(metrics):
     parsed = sum(item["status"] == "ok" for item in files)
     cards = [card("Разобрано исходных файлов", f"{parsed} из {len(files)}")]
     project = metrics["project"]
+    if "project_lines" in project:
+        lines = project["project_lines"]
+        cards.extend([
+            card("Всего строк Python", lines["lines"]),
+            card("Строк кода", lines["code"]),
+            card("Строк комментариев", lines["comment"]),
+            card("Пустых строк", lines["blank"]),
+        ])
     if "coverage_total" in project:
         coverage = project["coverage_total"] or {}
+        threshold = metrics.get("thresholds", {}).get("min_coverage", 100)
         cards.extend(
             [
-                card("Покрытие строк", coverage_value(coverage.get("lines"))),
+                card(
+                    f"Покрытие строк (порог {threshold}%)",
+                    coverage_value(coverage.get("lines")),
+                ),
                 card(
                     "Покрытие ветвей", coverage_value(coverage.get("branches"))
                 ),
             ]
         )
+        if "num_statements" in coverage:
+            cards.extend([
+                card("Исполняемых строк", coverage["num_statements"]),
+                card("Покрытых строк", coverage["covered_lines"]),
+            ])
     if "mutation_coverage" in project:
         mutation = project["mutation_coverage"] or {}
         cards.append(

@@ -179,9 +179,39 @@ class TestHtmlSummary(unittest.TestCase):
         self.assertIn(
             "Разобрано исходных файлов</span><strong>1 из 2", overview
         )
-        self.assertIn("Покрытие строк</span><strong>0.00%", overview)
+        self.assertIn("Покрытие строк (порог 100%)</span><strong>0.00%", overview)
         self.assertIn("Покрытие ветвей</span><strong>нет данных", overview)
         self.assertIn(
             "Мутационное покрытие</span><strong>нет данных", overview
         )
         self.assertNotIn("Покрытие строк", html_summary.render(resolved))
+
+    def test_coverage_card_shows_threshold_without_measurement(self):
+        resolved = reconciliation.resolve([
+            diagnostics.Report("pyrobocop", "ok", "metrics")
+        ])
+        metrics = {
+            "files": [],
+            "project": {"coverage_total": None},
+            "thresholds": {"min_coverage": 100},
+        }
+        self.assertIn(
+            "Покрытие строк (порог 100%)</span><strong>нет данных",
+            html_summary.render(resolved, metrics),
+        )
+
+    def test_project_lines_card_shows_ccloc_total(self):
+        resolved = reconciliation.resolve([
+            diagnostics.Report("pyrobocop", "ok", "metrics")
+        ])
+        metrics = {
+            "files": [],
+            "project": {"project_lines": {
+                "files": 1, "lines": 19, "blank": 3,
+                "code": 11, "comment": 5,
+            }},
+        }
+        self.assertIn(
+            "Всего строк Python</span><strong>19",
+            html_summary.render(resolved, metrics),
+        )

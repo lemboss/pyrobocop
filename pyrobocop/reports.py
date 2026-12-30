@@ -75,10 +75,13 @@ def coverage_total(report, paths, root):
             )
             for path in paths
         ]
+        covered = sum(entry["covered_lines"] for entry in entries)
+        total = sum(entry["num_statements"] for entry in entries)
         return {
-            "lines": percent(
-                sum(entry["covered_lines"] for entry in entries),
-                sum(entry["num_statements"] for entry in entries),
+            "lines": (
+                min(percent(covered, total), 99.99)
+                if total and covered < total
+                else percent(covered, total)
             ),
             "branches": (
                 percent(
@@ -88,6 +91,8 @@ def coverage_total(report, paths, root):
                 if all("num_branches" in entry for entry in entries)
                 else "нет данных"
             ),
+            "covered_lines": covered,
+            "num_statements": total,
         }
     except StopIteration:
         return "нет данных"

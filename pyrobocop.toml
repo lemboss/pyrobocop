@@ -7,3 +7,4 @@ min_maintainability = 20
 max_none_count = 0
 max_annotation_depth = 2
 max_dead_code = 0
+min_coverage = 100

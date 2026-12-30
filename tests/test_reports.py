@@ -117,7 +117,10 @@ class TestReports(unittest.TestCase):
                 reports.coverage_total(
                     report, [root / "first.py", root / "second.py"], root
                 ),
-                equal_to({"lines": 75.0, "branches": 50.0}),
+                equal_to({
+                    "lines": 75.0, "branches": 50.0,
+                    "covered_lines": 9, "num_statements": 12,
+                }),
             )
 
     def test_coverage_total_has_no_data_when_a_file_is_missing(self):
@@ -161,7 +164,10 @@ class TestReports(unittest.TestCase):
             )
             assert_that(
                 reports.coverage_total(report, [root / "first.py"], root),
-                equal_to({"lines": 50.0, "branches": "нет данных"}),
+                equal_to({
+                    "lines": 50.0, "branches": "нет данных",
+                    "covered_lines": 1, "num_statements": 2,
+                }),
             )
 
     def test_coverage_total_rejects_malformed_file_entries(self):

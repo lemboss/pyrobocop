@@ -3,6 +3,7 @@
 import ast
 import re
 
+from ccloc.counter import count_lines
 from cognitive_complexity.api import get_cognitive_complexity
 from complexipy import code_complexity
 from flake8.main.application import Application
@@ -11,8 +12,17 @@ from radon.metrics import h_visit_ast, mi_visit
 from radon.raw import analyze
 from radon.visitors import ComplexityVisitor
 
+from pyrobocop import analysis
+
 
 FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
+
+
+def project_lines(path, paths):
+    result = count_lines(path, {".py"}, analysis.EXCLUDED).get(".py", {})
+    if result.get("files") != len(paths):
+        raise ValueError(f"ccloc подсчитал не все файлы Python в {path}")
+    return result
 
 
 def functions(tree):

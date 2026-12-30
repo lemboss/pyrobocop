@@ -25,6 +25,10 @@ class TestConfig(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             assert_that(config.load(Path(folder))["max_function_lines"], equal_to(20))
 
+    def test_coverage_threshold_defaults_to_one_hundred_percent(self):
+        with tempfile.TemporaryDirectory() as folder:
+            assert_that(config.load(Path(folder))["min_coverage"], equal_to(100))
+
     def test_boolean_threshold_is_rejected(self):
         with tempfile.TemporaryDirectory() as folder:
             (Path(folder) / "pyrobocop.toml").write_text("[thresholds]\nmax_none_count = true\n", encoding="utf-8")

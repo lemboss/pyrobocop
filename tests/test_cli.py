@@ -9,7 +9,7 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
-from pyrobocop.cli import main
+from pyrobocop.cli import main, parser, selection
 
 try:
     from hamcrest import assert_that, equal_to
@@ -19,6 +19,76 @@ except ImportError:
 
 class TestCli(unittest.TestCase):
     """Проверяет выбор метрик и результат запуска."""
+
+    def test_coverage_below_one_hundred_percent_creates_project_finding(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "sample.py").write_text("value = 7\n", encoding="utf-8")
+            (root / "coverage.json").write_text(
+                json.dumps({"files": {"sample.py": {"summary": {
+                    "covered_lines": 3, "num_statements": 4,
+                }}}}),
+                encoding="utf-8",
+            )
+            with redirect_stdout(io.StringIO()):
+                main([
+                    str(root), "--coverage", "--coverage-report",
+                    str(root / "coverage.json"), "--report-dir",
+                    str(root / "reports"),
+                ])
+            data = json.loads(
+                (root / "reports" / "pyrobocop.json").read_text(encoding="utf-8")
+            )
+            assert_that(
+                data["findings"][0]["properties"]["threshold"], equal_to(100)
+            )
+
+    def test_project_lines_uses_ccloc_for_python_sources(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "sample.py").write_text(
+                "value = 7\n\n# note\n", encoding="utf-8"
+            )
+            with redirect_stdout(io.StringIO()):
+                main([
+                    str(root), "--project-lines", "--report-dir",
+                    str(root / "reports"),
+                ])
+            data = json.loads(
+                (root / "reports" / "metrics.json").read_text(encoding="utf-8")
+            )
+            assert_that(
+                data["project"]["project_lines"],
+                equal_to({
+                    "files": 1, "lines": 3, "blank": 1,
+                    "code": 1, "comment": 1,
+                }),
+            )
+
+    def test_all_selects_coverage_and_project_lines(self):
+        chosen = selection(parser().parse_args(["sample.py", "--all"]))
+        assert_that({"coverage", "project_lines"} <= set(chosen), equal_to(True))
+
+    def test_rounded_one_hundred_percent_still_creates_finding(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "sample.py").write_text("value = 7\n", encoding="utf-8")
+            (root / "coverage.json").write_text(
+                json.dumps({"files": {"sample.py": {"summary": {
+                    "covered_lines": 99999, "num_statements": 100000,
+                }}}}),
+                encoding="utf-8",
+            )
+            with redirect_stdout(io.StringIO()):
+                main([
+                    str(root), "--coverage", "--coverage-report",
+                    str(root / "coverage.json"), "--report-dir",
+                    str(root / "reports"),
+                ])
+            data = json.loads(
+                (root / "reports" / "pyrobocop.json").read_text(encoding="utf-8")
+            )
+            assert_that(data["findings"][0]["rule"], equal_to("metric.coverage"))
 
     def test_coverage_reads_existing_report(self):
         with tempfile.TemporaryDirectory() as folder:

@@ -18,6 +18,7 @@ DEFAULTS = MappingProxyType({
     "max_none_count": 0,
     "max_annotation_depth": 2,
     "max_dead_code": 0,
+    "min_coverage": 100,
 })
 
 
@@ -43,12 +44,13 @@ def load(path):
 
 def validate(values):
     for key, value in values.items():
-        if key == "min_maintainability":
+        if key in ("min_maintainability", "min_coverage"):
             valid = (
                 not isinstance(value, bool)
                 and isinstance(value, (int, float))
                 and math.isfinite(value)
                 and 0 <= value <= 100
+                and (key != "min_coverage" or isinstance(value, int))
             )
             if not valid:
                 raise ValueError(f"Порог {key} должен быть числом от 0 до 100")

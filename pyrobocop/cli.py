@@ -82,6 +82,11 @@ METRICS = {
         "Доли покрытых строк и ветвей из отчёта coverage.py",
         "https://coverage.readthedocs.io/en/latest/commands/cmd_json.html",
     ),
+    "project_lines": (
+        "Строки проекта",
+        "Общее число строк, строк кода, комментариев и пустых строк по ccloc",
+        "https://pypi.org/project/ccloc/",
+    ),
     "type_errors": (
         "Ошибки типов",
         "Число ошибок файла в готовом JSON-отчёте mypy",
@@ -638,7 +643,10 @@ def report(
         "imports": lambda: imports(source),
         "symbols": lambda: symbols(source),
     }
-    return {key: calculate[key]() for key in chosen if key != "mutation_coverage"}
+    return {
+        key: calculate[key]()
+        for key in chosen if key not in ("mutation_coverage", "project_lines")
+    }
 
 
 def read(path):
@@ -790,12 +798,40 @@ def execute(paths, options):
             if options.coverage_report
             else "нет данных"
         )
-        print(
+        label = (
             "coverage_total = нет данных"
             if value == "нет данных"
             else coverage_text("coverage_total", value)
         )
+        print(f"{label} (порог строк {options.min_coverage}%)")
         project_values["coverage_total"] = metric_report.optional_values(value)
+        if (
+            value != "нет данных"
+            and value["num_statements"]
+            and value["covered_lines"] * 100
+            < value["num_statements"] * options.min_coverage
+        ):
+            metric_findings.append(
+                diagnostics.Finding(
+                    "metric.coverage", "warning",
+                    f"Покрыто {value['covered_lines']} из "
+                    f"{value['num_statements']} исполняемых строк, "
+                    f"порог {options.min_coverage}%",
+                    properties={
+                        "value": value["lines"],
+                        "threshold": options.min_coverage,
+                        "limitKind": "min",
+                    },
+                )
+            )
+    if "project_lines" in chosen:
+        value = metrics.project_lines(options.path, paths)
+        print(
+            f"project_lines: files={value['files']} lines={value['lines']} "
+            f"code={value['code']} comment={value['comment']} "
+            f"blank={value['blank']}"
+        )
+        project_values["project_lines"] = value
     if "mutation_coverage" in chosen:
         value = (
             reports.mutations(options.mutation_report)
