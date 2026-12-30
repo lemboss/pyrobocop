@@ -334,6 +334,8 @@ def semgrep(paths, root, options):
                       " файлов: " + ", ".join(missed)).strip()
             return findings, data, "error", detail
     status = "error" if errors or result.returncode not in (0, 1) else "ok"
+    if status == "error" and not detail:
+        detail = f"Semgrep завершился с кодом {result.returncode} без объяснения"
     return findings, data, status, detail
 
 
@@ -380,12 +382,20 @@ def codeql(paths, root, work, options):
     run("codeql", ["database", "analyze", database, *suite, "--format=sarifv2.1.0",
                    f"--output={output}"], work, options.analyzer_timeout, allowed=(0,))
     data = json.loads(output.read_text(encoding="utf-8"))
-    failed = any(
-        item.get("executionSuccessful") is False
-        for result in data["runs"] for item in result.get("invocations", [])
+    failures = [
+        item for result in data["runs"] for item in result.get("invocations", [])
+        if item.get("executionSuccessful") is False
+    ]
+    detail = "\n".join(
+        message for item in failures
+        for notice in item.get("toolExecutionNotifications", [])
+        if (message := notice.get("message", {}).get("text")
+            or notice.get("message", {}).get("markdown"))
     )
-    return (diagnostics.sarif(data, source), data, "error" if failed else "ok",
-            "CodeQL сообщил об ошибке выполнения" if failed else "")
+    if failures and not detail:
+        detail = "CodeQL сообщил об ошибке выполнения без описания причины"
+    return (diagnostics.sarif(data, source), data, "error" if failures else "ok",
+            detail)
 
 
 def analyze(tool, paths, target, options):
@@ -424,4 +434,7 @@ def analyze(tool, paths, target, options):
     except NotConfigured as error:
         return diagnostics.Report(tool, "not_configured", profile, detail=str(error))
     except (CommandError, OSError, ValueError, TypeError, KeyError, AttributeError, IndexError, SyntaxError) as error:
-        return diagnostics.Report(tool, "error", profile, detail=str(error))
+        return diagnostics.Report(
+            tool, "error", profile,
+            detail=str(error) or "Исключение без описания причины",
+        )

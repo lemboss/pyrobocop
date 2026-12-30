@@ -164,7 +164,8 @@ def check_status(resolved):
     counts = Counter(item["status"] for item in resolved.statuses)
     noncompleted = [
         f"<li><strong>{escape(item['tool'])}</strong> — "
-        f"{escape(STATUS_LABELS.get(item['status'], item['status']))}</li>"
+        f"{escape(STATUS_LABELS.get(item['status'], item['status']))}"
+        f"{': ' + escape(item['detail']) if item['detail'] else ''}</li>"
         for item in resolved.statuses
         if item["status"] != "ok"
     ]

@@ -220,6 +220,15 @@ class TestStrictAnalysis(unittest.TestCase):
         self.assertEqual(report.status, "error")
         self.assertEqual(report.findings[0].rule, "python.example")
 
+    def test_semgrep_unexpected_exit_code_explains_partial_result(self):
+        self.options.semgrep_config = ["p/python"]
+        with patch(
+            "pyrobocop.strict_analysis.subprocess.run",
+            return_value=process({"results": [], "errors": []}, 2),
+        ):
+            report = self.analyze("semgrep")
+        self.assertIn("кодом 2 без объяснения", report.detail)
+
     def test_semgrep_resolves_multiple_local_configs(self):
         rules = self.root / "local-rules.yml"
         rules.write_text("rules: []\n")
@@ -322,6 +331,19 @@ class TestStrictAnalysis(unittest.TestCase):
         self.assertEqual(report.status, "ok")
         self.assertEqual(report.findings[0].file, "sample.py")
 
+    def test_codeql_failed_invocation_reports_notification(self):
+        def checked(args, **kwargs):
+            if "analyze" in args:
+                output = next(Path(a.split("=", 1)[1]) for a in args if a.startswith("--output="))
+                output.write_text(json.dumps({"runs": [{"results": [], "invocations": [{
+                    "executionSuccessful": False,
+                    "toolExecutionNotifications": [{"message": {"text": "Database scan timed out"}}],
+                }]}]}), encoding="utf-8")
+            return process("")
+        with patch("pyrobocop.strict_analysis.subprocess.run", side_effect=checked):
+            report = self.analyze("codeql")
+        self.assertIn("Database scan timed out", report.detail)
+
     def test_missing_tool_and_timeout_have_distinct_status(self):
         with patch("pyrobocop.strict_analysis.subprocess.run", side_effect=FileNotFoundError):
             self.assertEqual(self.analyze("ruff").status, "unavailable")
@@ -360,3 +382,8 @@ class TestStrictAnalysis(unittest.TestCase):
     def test_malformed_json_is_an_error_not_an_exception(self):
         with patch("pyrobocop.strict_analysis.subprocess.run", return_value=process("{broken", 0)):
             self.assertEqual(self.analyze("ruff").status, "error")
+
+    def test_error_without_message_has_reason(self):
+        with patch("pyrobocop.strict_analysis.subprocess.run", side_effect=ValueError()):
+            report = self.analyze("ruff")
+        self.assertIn("Исключение без описания причины", report.detail)

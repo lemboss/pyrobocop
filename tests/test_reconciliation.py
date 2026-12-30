@@ -284,6 +284,13 @@ class TestReconciliation(unittest.TestCase):
         self.assertEqual(result.summary()["incomplete_count"], 1)
         self.assertEqual(result.summary()["warning_count"], 1)
 
+    def test_unified_report_preserves_incomplete_reason(self):
+        report = diagnostics.Report(
+            "debtmap", "error", "strict", detail="Не прочитан sample.py"
+        )
+        result = reconciliation.resolve([report])
+        self.assertIn("debtmap: Не прочитан sample.py", result.report.detail)
+
     def test_none_annotations_returns_and_guards_are_observed_but_risk_remains(
         self,
     ):

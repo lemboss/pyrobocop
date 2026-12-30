@@ -9,6 +9,16 @@ from pyrobocop import diagnostics, html_summary, reconciliation
 
 
 class TestHtmlSummary(unittest.TestCase):
+    def test_incomplete_check_shows_escaped_reason_in_overview(self):
+        report = diagnostics.Report(
+            "semgrep", "error", "strict", detail="Тайм-аут <sample.py>"
+        )
+        overview = html_summary.render(reconciliation.resolve([report]))
+        self.assertIn(
+            "semgrep</strong> — сбой или частичный результат: Тайм-аут &lt;sample.py&gt;",
+            overview,
+        )
+
     def test_summary_counts_only_reconciled_violations(self):
         findings = [
             diagnostics.Finding(

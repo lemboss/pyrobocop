@@ -530,7 +530,7 @@ def resolve(reports, options=None):
         status,
         policy.NAME,
         findings,
-        "; ".join(f"{s['tool']}: {s['status']}" for s in incomplete),
+        "; ".join(f"{s['tool']}: {s['detail'] or s['status']}" for s in incomplete),
     )
     return Resolution(
         report,
