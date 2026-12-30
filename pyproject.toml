@@ -41,3 +41,8 @@ pyrobocop = "pyrobocop.cli:main"
 
 [tool.setuptools.packages.find]
 include = ["pyrobocop*"]
+
+[tool.mutmut]
+source_paths = ["pyrobocop"]
+pytest_add_cli_args_test_selection = ["tests"]
+also_copy = ["requirements.txt"]

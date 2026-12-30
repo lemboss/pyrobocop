@@ -6,4 +6,5 @@ dist/
 .venv/
 venv/
 quality-reports/
+mutants/
 .DS_Store
